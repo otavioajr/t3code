@@ -1,3 +1,4 @@
+import { contextMenuSourceOf } from "../contextMenuSource";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -72,8 +73,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
@@ -132,7 +135,17 @@ import { observeResize } from "~/lib/observeResize";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { RightPanelLayoutDivider } from "./RightPanelLayoutDivider";
 
+/** Multi-tab selection is not built into the grouped layout yet, so nothing is ever selected. */
+export interface RightPanelTabsHandle {
+  closeSelectedTabs: () => boolean;
+}
+
 export interface RightPanelTabsProps {
+  ref?: Ref<RightPanelTabsHandle>;
+  selectionScope?: string | null;
+  onCloseSelectedSurfaces?: (surfaces: readonly RightPanelSurface[]) => void;
+  /** Moves tabs before or after `targetId`; used when `onMoveSurface` is not given. */
+  onMoveSurfaces?: (surfaceIds: readonly string[], targetId: string) => void;
   mode: PreviewPanelMode;
   maximized?: boolean;
   open?: boolean;
@@ -1229,7 +1242,21 @@ interface RightPanelGroupEntry {
   readonly activeSurfaceId: string | null;
 }
 
-export function RightPanelTabs(props: RightPanelTabsProps) {
+export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
+  useImperativeHandle(ref, () => ({ closeSelectedTabs: () => false }));
+  const { onMoveSurfaces } = rawProps;
+  const props: Omit<RightPanelTabsProps, "ref"> =
+    rawProps.onMoveSurface || !onMoveSurfaces
+      ? rawProps
+      : {
+          ...rawProps,
+          onMoveSurface: (surfaceId, toIndex) => {
+            const targetId = rawProps.surfaces[toIndex]?.id;
+            if (targetId !== undefined && targetId !== surfaceId) {
+              onMoveSurfaces([surfaceId], targetId);
+            }
+          },
+        };
   const gt = useGT();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
@@ -1403,7 +1430,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       },
     );
 
-    const action = await api.contextMenu.show(items, { x: event.clientX, y: event.clientY });
+    const action = await api.contextMenu.show(
+      items,
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
     if (action !== null && action.startsWith("move-to-group:")) {
       groups?.onMoveSurfaceTo(surface.id, {
         kind: "join",

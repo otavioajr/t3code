@@ -105,6 +105,7 @@ describe("RightPanelTabs", () => {
           terminalLabelsById={new Map(surfaces.map((surface) => [surface.id, "Terminal"]))}
           onActivate={noop}
           onCloseSurface={noop}
+          onCloseSelectedSurfaces={noop}
           onCloseOtherSurfaces={noop}
           onCloseSurfacesToRight={noop}
           onCloseAllSurfaces={noop}
@@ -178,6 +179,7 @@ function panel(activeSurface: RightPanelSurface) {
     terminalLabelsById: new Map(),
     onActivate: noop,
     onCloseSurface: noop,
+    onCloseSelectedSurfaces: noop,
     onCloseOtherSurfaces: noop,
     onCloseSurfacesToRight: noop,
     onCloseAllSurfaces: noop,

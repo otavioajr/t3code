@@ -57,7 +57,7 @@ export function createLocalApi(): LocalApi {
         if (window.desktopBridge) {
           return window.desktopBridge.showContextMenu(items, position, source) as Promise<T | null>;
         }
-        return showContextMenuFallback(items, position);
+        return showContextMenuFallback(items, position, source);
       },
       // A native desktop menu blocks keyboard input and closes on outside
       // interaction, so nothing to do there; the DOM fallback (also used on
