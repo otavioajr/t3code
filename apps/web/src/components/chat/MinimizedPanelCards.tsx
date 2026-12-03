@@ -63,15 +63,14 @@ function cardTitle(surface: RightPanelSurface, resolve: MessageResolver = m): st
       return resolve(msg("Linked items"));
     case "plan":
       return resolve(msg("Plan"));
+    case "workflow-run":
+      return surface.title;
     case "issue":
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
     case "thread":
       return resolve(msg("Thread"));
     case "linked-thread":
-      return linkedThreadTitle(
-        surface,
-        resolve(msg("Thread on {label}", { label: surface.label })),
-      );
+      return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -107,7 +106,7 @@ export function MinimizedPanelCards(props: {
   if (props.placement === "details") {
     return (
       <section
-        aria-label={gt("Minimized panels")}
+        aria-label={gt`Minimized panels`}
         className="flex flex-col gap-2 p-2"
         data-thread-details-minimized-cards
       >
@@ -117,7 +116,7 @@ export function MinimizedPanelCards(props: {
   }
   return (
     <section
-      aria-label={gt("Minimized panels")}
+      aria-label={gt`Minimized panels`}
       className="pointer-events-none absolute right-3 z-30 flex w-72 max-w-[calc(100%-1.5rem)] flex-col gap-2"
       style={{ bottom: (props.bottomInset ?? 0) + 12 }}
       data-floating-minimized-cards
@@ -163,7 +162,7 @@ function MinimizedPanelCard(props: {
       <TooltipTrigger
         render={
           <Button
-            aria-label={gt("Restore {title}", { title })}
+            aria-label={gt`Restore ${{ title }}`}
             size="icon-xs"
             variant="ghost"
             onClick={() => store().restoreGroup(threadRef, groupId)}
@@ -185,7 +184,7 @@ function MinimizedPanelCard(props: {
   if (sideChat && tabs.length === 1) {
     return (
       <article
-        aria-label={gt("Minimized {title}", { title })}
+        aria-label={gt`Minimized ${{ title }}`}
         data-minimized-panel-card={groupId}
         className={cardClassName}
       >
@@ -203,7 +202,7 @@ function MinimizedPanelCard(props: {
 
   return (
     <article
-      aria-label={gt("Minimized {title}", { title })}
+      aria-label={gt`Minimized ${{ title }}`}
       data-minimized-panel-card={groupId}
       className={cardClassName}
     >
@@ -231,7 +230,7 @@ function MinimizedPanelCard(props: {
                   store().selectGroupSurface(threadRef, groupId, value);
               }}
             >
-              <SelectTrigger size="xs" aria-label={gt("Shown tab")}>
+              <SelectTrigger size="xs" aria-label={gt`Shown tab`}>
                 <SelectValue>{title}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -251,7 +250,7 @@ function MinimizedPanelCard(props: {
           <TooltipTrigger
             render={
               <Button
-                aria-label={gt("Close {title}", { title })}
+                aria-label={gt`Close ${{ title }}`}
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => store().closeGroup(threadRef, groupId)}
@@ -282,13 +281,13 @@ function CardPreview(props: {
       return surface.resourceId ? (
         <BrowserCardPreview threadRef={props.threadRef} tabId={surface.resourceId} />
       ) : (
-        <StaticCardPreview label={gt("Browser")} />
+        <StaticCardPreview label={gt`Browser`} />
       );
     case "device":
       return surface.target ? (
         <DeviceCardPreview threadRef={props.threadRef} target={surface.target} />
       ) : (
-        <StaticCardPreview label={gt("Device")} />
+        <StaticCardPreview label={gt`Device`} />
       );
     case "terminal":
       return (
@@ -326,7 +325,7 @@ function BrowserCardPreview(props: {
   const httpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const snapshot = previewState.sessions[tabId] ?? null;
-  if (!snapshot) return <StaticCardPreview label={gt("Browser")} />;
+  if (!snapshot) return <StaticCardPreview label={gt`Browser`} />;
   const runtimeTabId = previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
   const desktopOverlay = previewState.desktopByTabId[tabId] ?? null;
   const serverTab =
@@ -349,7 +348,7 @@ function BrowserCardPreview(props: {
       />
     );
   }
-  if (!previewBridge) return <StaticCardPreview label={gt("Open in the desktop app")} />;
+  if (!previewBridge) return <StaticCardPreview label={gt`Open in the desktop app`} />;
   return (
     <BrowserSurfaceSlot
       tabId={runtimeTabId}
@@ -381,7 +380,7 @@ function DeviceCardPreview(props: {
         deviceId={target.deviceId}
         hostId={target.hostId}
         deviceName={device?.name ?? target.name}
-        deviceDescription={`${host?.label ?? gt("Device host")} · ${device?.version ?? target.platform}`}
+        deviceDescription={`${host?.label ?? gt`Device host`} · ${device?.version ?? target.platform}`}
         visible
         viewId={`minimized-card\u0000${scopedThreadKey(threadRef)}\u0000${target.hostId}\u0000${target.deviceId}`}
         serveSimOnly={host?.kind === "simlock"}
@@ -407,7 +406,7 @@ function TerminalCardPreview(props: {
   const tail = text.split(/\r?\n/).slice(-TERMINAL_TAIL_LINES).join("\n");
   return (
     <pre
-      aria-label={gt("Terminal output")}
+      aria-label={gt`Terminal output`}
       className="flex size-full flex-col justify-end overflow-hidden whitespace-pre-wrap break-all bg-background p-2 font-mono text-3xs leading-tight text-foreground/80"
     >
       {tail}

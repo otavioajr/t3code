@@ -52,7 +52,7 @@ function SubagentModelRow({
       entry.status === "disabled" ||
       entry.snapshot.auth.status === "unauthenticated"
     ) {
-      return gt("This provider cannot run a child task.");
+      return gt`This provider cannot run a child task.`;
     }
     return scopedDisabledReason(instanceId, model);
   };
@@ -87,10 +87,8 @@ function SubagentModelRow({
       )}
       description={
         kind === "Explorer"
-          ? gt("Model for research subagents. Off inherits the parent thread’s model.")
-          : gt(
-              "Model for implementation and test subagents. Off inherits the parent thread’s model.",
-            )
+          ? gt`Model for research subagents. Off inherits the parent thread’s model.`
+          : gt`Model for implementation and test subagents. Off inherits the parent thread’s model.`
       }
       control={
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -103,8 +101,8 @@ function SubagentModelRow({
               instanceEntries={entries}
               modelOptionsByInstance={pickerOptions}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-              triggerAriaLabel={kind === "Explorer" ? gt("Explorer model") : gt("Execution model")}
-              {...(mixed ? { triggerLabel: gt("Mixed") } : {})}
+              triggerAriaLabel={kind === "Explorer" ? gt`Explorer model` : gt`Execution model`}
+              {...(mixed ? { triggerLabel: gt`Mixed` } : {})}
               getModelDisabledReason={disabledReason}
               onInstanceModelChange={(instanceId, model) => {
                 if (!disabledReason(instanceId, model)) {
@@ -139,8 +137,8 @@ function SubagentModelRow({
             }}
             aria-label={
               kind === "Explorer"
-                ? gt("Use a separate explorer model")
-                : gt("Use a separate execution model")
+                ? gt`Use a separate explorer model`
+                : gt`Use a separate execution model`
             }
           />
         </div>
@@ -152,7 +150,7 @@ function SubagentModelRow({
 export function SubagentSettings() {
   const gt = useGT();
   return (
-    <SettingsSection id="subagents" title={gt("Subagents")}>
+    <SettingsSection id="subagents" title={gt`Subagents`}>
       <SubagentModelRow settingKey="explorerSubagentModelSelection" kind="Explorer" />
       <SubagentModelRow settingKey="executionSubagentModelSelection" kind="Execution" />
     </SettingsSection>

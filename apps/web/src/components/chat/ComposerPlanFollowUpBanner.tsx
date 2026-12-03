@@ -35,7 +35,7 @@ export const ComposerPlanFollowUpBanner = memo(function ComposerPlanFollowUpBann
           className="min-w-0 max-w-[45%] cursor-pointer truncate rounded-sm text-start text-foreground/85 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
           onClick={onOpenPlan}
         >
-          {planTitle ?? gt("Plan")}
+          {planTitle ?? gt`Plan`}
         </button>
         {planSummary ? (
           <span className="hidden min-w-0 flex-1 truncate text-muted-foreground sm:inline">
@@ -47,7 +47,7 @@ export const ComposerPlanFollowUpBanner = memo(function ComposerPlanFollowUpBann
         <Button size="xs" disabled={buildDisabled} onClick={onBuild}>
           <T>Build</T>
         </Button>
-        <ComposerBanner.Dismiss aria-label={gt("Dismiss plan review")} onClick={onDismiss} />
+        <ComposerBanner.Dismiss aria-label={gt`Dismiss plan review`} onClick={onDismiss} />
       </ComposerBanner.Actions>
     </ComposerBanner.Row>
   );

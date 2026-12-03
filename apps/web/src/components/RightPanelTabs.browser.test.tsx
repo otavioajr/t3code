@@ -2,6 +2,7 @@ import "~/index.css";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -12,7 +13,8 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "~/rightPanelStore";
-import { render, stubGlobal } from "../../test/render";
+import { dismissContextMenu, showContextMenuFallback } from "~/contextMenuFallback";
+import { act, render, stubGlobal } from "../../test/render";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import { subscribePreviewAction } from "./preview/previewActionBus";
@@ -362,6 +364,19 @@ function pointer(type: string, target: Element, x: number, y: number) {
   );
 }
 
+async function pressModT() {
+  const event = new KeyboardEvent("keydown", {
+    key: "t",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(() => {
+    document.body.dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
+
 describe("right panel groups", () => {
   it("drags a tab to a group's right edge, showing the drop zone, into a new column", async () => {
     setupGroupedPanel();
@@ -411,5 +426,81 @@ describe("right panel groups", () => {
     const diffContent = screen.getByTestId("content-diff").element();
     pointer("pointerdown", diffContent, 10, 10);
     await vi.waitFor(() => expect(groupLayout().focusedGroupId).toBe("g1"));
+  });
+
+  it("ignores launcher shortcuts and Mod+T while a fallback context menu is open or the panel is closing", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const onAddFiles = vi.fn();
+    const tabs = (open: boolean) => (
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        open={open}
+        surfaces={[]}
+        activeSurfaceId={null}
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        onAddFiles={onAddFiles}
+      >
+        {null}
+      </RightPanelTabs>
+    );
+    await using screen = await render(tabs(true));
+
+    try {
+      const menuPromise = showContextMenuFallback([{ id: "pin", label: "Pin thread" }]);
+      await expect.element(page.getByRole("menuitem", { name: "Pin thread" })).toBeVisible();
+
+      await userEvent.keyboard("f");
+      expect(await pressModT()).toBe(false);
+      expect(onAddFiles).not.toHaveBeenCalled();
+      expect(page.getByRole("menuitem", { name: /Files/ }).query()).toBeNull();
+
+      await userEvent.keyboard("{Escape}");
+      await expect(menuPromise).resolves.toBeNull();
+      await userEvent.keyboard("f");
+      expect(onAddFiles).toHaveBeenCalledTimes(1);
+
+      await screen.rerender(tabs(false));
+      await userEvent.keyboard("f");
+      expect(onAddFiles).toHaveBeenCalledTimes(1);
+      expect(document.querySelector("[data-surface-launcher-keys]")).toBeNull();
+    } finally {
+      dismissContextMenu(false);
+    }
+  });
+
+  it("keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const onAddFiles = vi.fn();
+    await using _screen = await render(
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        open
+        surfaces={[]}
+        activeSurfaceId={null}
+        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        onAddFiles={onAddFiles}
+      >
+        {null}
+      </RightPanelTabs>,
+    );
+
+    expect(await pressModT()).toBe(true);
+    const menu = page.getByRole("menu");
+    await expect.element(menu).toBeVisible();
+    await vi.waitFor(() => {
+      expect(menu.element().contains(document.activeElement)).toBe(true);
+    });
+
+    expect(await pressModT()).toBe(true);
+    await expect.element(menu).toBeVisible();
+    await vi.waitFor(() => {
+      expect(menu.element().contains(document.activeElement)).toBe(true);
+    });
+
+    await userEvent.keyboard("f");
+    await vi.waitFor(() => {
+      expect(onAddFiles).toHaveBeenCalledTimes(1);
+    });
+    await expect.element(menu).not.toBeInTheDocument();
   });
 });

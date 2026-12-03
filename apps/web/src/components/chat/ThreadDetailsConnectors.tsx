@@ -34,13 +34,13 @@ export function ThreadDetailsConnectors({
   return (
     <ThreadDetailsSection
       headingId="thread-details-connectors-heading"
-      title={gt("Connectors")}
+      title={gt`Connectors`}
       showHeading={false}
     >
       <div>
         <ThreadDetailsDisclosure
-          label={gt("Connectors")}
-          value={gt("Connected: {count}", { count: connected })}
+          label={gt`Connectors`}
+          value={gt`Connected: ${{ count: connected }}`}
           tone={attention ? "warning" : null}
           open={open}
           onOpenChange={setOpen}

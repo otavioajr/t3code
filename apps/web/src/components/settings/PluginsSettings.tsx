@@ -162,7 +162,7 @@ export function PluginsSettings({ environmentId }: { readonly environmentId: Env
         key={instance.instanceId}
         environmentId={environmentId}
         instance={instance}
-        title={gt("Marketplaces")}
+        title={gt`Marketplaces`}
         headerControl={selector}
         showAddRow
         reloadSignal={reloadSignal}
@@ -234,17 +234,12 @@ function AddToAllProvidersSection({
 
   const skipped = instances.length - ready.length;
   return (
-    <SettingsSection title={gt("All providers")} headerAction={selector}>
+    <SettingsSection title={gt`All providers`} headerAction={selector}>
       <AddMarketplaceRow
         description={
           skipped > 0
-            ? gt(
-                "Adds the repository to {providers} at once. Providers that are off or not installed are skipped.",
-                { providers: listFormat.format(ready.map(instanceLabel)) },
-              )
-            : gt("Adds the repository to {providers} at once.", {
-                providers: listFormat.format(ready.map(instanceLabel)),
-              })
+            ? gt`Adds the repository to ${{ providers: listFormat.format(ready.map(instanceLabel)) }} at once. Providers that are off or not installed are skipped.`
+            : gt`Adds the repository to ${{ providers: listFormat.format(ready.map(instanceLabel)) }} at once.`
         }
         canChange={canManage && ready.length > 0}
         pending={pending}
@@ -458,7 +453,7 @@ function PluginsInstancePanel({
             onClick={() => void refreshPlugins()}
           >
             <RefreshIcon refreshing={loading} size="xs" />
-            {loading ? gt("Refreshing") : gt("Refresh")}
+            {loading ? gt`Refreshing` : gt`Refresh`}
           </Button>
         </div>
       }
@@ -510,9 +505,7 @@ function PluginsInstancePanel({
 
       {showAddRow ? (
         <AddMarketplaceRow
-          description={gt(
-            "A GitHub repository, as owner/repo or its link. Its plugins are listed once added.",
-          )}
+          description={gt`A GitHub repository, as owner/repo or its link. Its plugins are listed once added.`}
           canChange={canChange}
           pending={addPending}
           onSubmit={submitMarketplace}
@@ -584,7 +577,7 @@ function AddMarketplaceRow({
   };
   return (
     <SettingsRow
-      title={gt("Add marketplace")}
+      title={gt`Add marketplace`}
       description={description}
       control={
         <form
@@ -596,11 +589,11 @@ function AddMarketplaceRow({
             <Input
               font="mono"
               size="sm"
-              aria-label={gt("Marketplace source")}
+              aria-label={gt`Marketplace source`}
               autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
-              placeholder={gt("owner/repo or https://github.com/owner/repo")}
+              placeholder={gt`owner/repo or https://github.com/owner/repo`}
               value={draft}
               disabled={!canChange}
               readOnly={pending}
@@ -614,7 +607,7 @@ function AddMarketplaceRow({
             disabled={!canChange || pending || draft.trim().length === 0}
           >
             {pending ? <Spinner size="xs" /> : <PlusIcon />}
-            {pending ? gt("Adding") : gt("Add", { $context: "button, adds a marketplace" })}
+            {pending ? gt`Adding` : gt({ context: "button, adds a marketplace" })`Add`}
           </Button>
         </form>
       }
@@ -652,8 +645,8 @@ function MarketplaceBlock({
           <p className="truncate text-sm font-medium text-foreground">{group.name}</p>
           <p className="truncate text-xs text-muted-foreground">
             {group.builtIn
-              ? gt("Built in")
-              : (group.source ?? (group.added ? gt("Source not reported") : gt("No longer added")))}
+              ? gt`Built in`
+              : (group.source ?? (group.added ? gt`Source not reported` : gt`No longer added`))}
             {" · "}
             {pluginCountLabel(group.plugins.length, messages)}
           </p>
@@ -664,7 +657,7 @@ function MarketplaceBlock({
             <Button
               size="xs"
               variant="ghost-muted"
-              aria-label={gt("Update marketplace {name}", { name: group.name })}
+              aria-label={gt`Update marketplace ${{ name: group.name }}`}
               disabled={controlsDisabled}
               onClick={() => onAction({ kind: "update-marketplace", marketplace: group.name })}
             >
@@ -673,15 +666,12 @@ function MarketplaceBlock({
             <Button
               size="xs"
               variant="ghost-destructive"
-              aria-label={gt("Remove marketplace {name}", { name: group.name })}
+              aria-label={gt`Remove marketplace ${{ name: group.name }}`}
               disabled={controlsDisabled}
               onClick={() =>
                 onConfirmedAction(
                   { kind: "remove-marketplace", marketplace: group.name },
-                  gt(
-                    'Remove marketplace "{name}"? Plugins installed from it may be uninstalled too.',
-                    { name: group.name },
-                  ),
+                  gt`Remove marketplace "${{ name: group.name }}"? Plugins installed from it may be uninstalled too.`,
                 )
               }
             >
@@ -768,7 +758,7 @@ function PluginRow({
           {plugin.installed ? (
             <>
               <Switch
-                aria-label={gt("Enable {name}", { name: plugin.name })}
+                aria-label={gt`Enable ${{ name: plugin.name }}`}
                 checked={plugin.enabled}
                 disabled={controlsDisabled}
                 onCheckedChange={(enabled) =>
@@ -778,12 +768,12 @@ function PluginRow({
               <Button
                 size="xs"
                 variant="ghost-destructive"
-                aria-label={gt("Uninstall {name}", { name: plugin.name })}
+                aria-label={gt`Uninstall ${{ name: plugin.name }}`}
                 disabled={controlsDisabled}
                 onClick={() =>
                   onConfirmedAction(
                     { kind: "uninstall-plugin", pluginId: plugin.id },
-                    gt('Uninstall "{name}"?', { name: plugin.name }),
+                    gt`Uninstall "${{ name: plugin.name }}"?`,
                   )
                 }
               >
@@ -794,7 +784,7 @@ function PluginRow({
             <Button
               size="xs"
               variant="outline"
-              aria-label={gt("Install {name}", { name: plugin.name })}
+              aria-label={gt`Install ${{ name: plugin.name }}`}
               disabled={controlsDisabled}
               onClick={() => onAction({ kind: "install-plugin", pluginId: plugin.id })}
             >
@@ -834,7 +824,7 @@ function PluginsFailureAlert({
       {view.retryable ? (
         <AlertAction>
           <Button size="xs" variant="outline" disabled={retrying} onClick={onRetry}>
-            {retrying ? gt("Retrying") : gt("Retry")}
+            {retrying ? gt`Retrying` : gt`Retry`}
           </Button>
         </AlertAction>
       ) : null}
@@ -862,11 +852,11 @@ function InstanceSelect({
         if (next) onSelect(next.instanceId);
       }}
     >
-      <SelectTrigger aria-label={gt("Provider", { $context: "AI provider selector" })} size="sm">
-        <SelectValue>{selected ? instanceLabel(selected) : gt("All providers")}</SelectValue>
+      <SelectTrigger aria-label={gt({ context: "AI provider selector" })`Provider`} size="sm">
+        <SelectValue>{selected ? instanceLabel(selected) : gt`All providers`}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
-        <SelectItem value={ALL_PROVIDERS}>{gt("All providers")}</SelectItem>
+        <SelectItem value={ALL_PROVIDERS}>{gt`All providers`}</SelectItem>
         {instances.map((candidate) => (
           <SelectItem key={candidate.instanceId} value={candidate.instanceId}>
             {instanceLabel(candidate)}

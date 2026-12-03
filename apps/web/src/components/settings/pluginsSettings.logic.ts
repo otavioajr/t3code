@@ -6,7 +6,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
@@ -203,9 +203,7 @@ export function describePluginsReadiness(
     return {
       heading: resolve(msg("Plugins unavailable")),
       message: resolve(
-        msg("This {label} instance is turned off. Turn it on in Providers to manage its plugins.", {
-          label,
-        }),
+        msg`This ${{ label }} instance is turned off. Turn it on in Providers to manage its plugins.`,
       ),
       tone: "info",
       blocksChanges: true,
@@ -215,9 +213,7 @@ export function describePluginsReadiness(
     return {
       heading: resolve(msg("Plugins unavailable")),
       message: resolve(
-        msg("{label} is not installed on this environment. Install it in Providers first.", {
-          label,
-        }),
+        msg`${{ label }} is not installed on this environment. Install it in Providers first.`,
       ),
       tone: "warning",
       blocksChanges: true,
@@ -225,19 +221,18 @@ export function describePluginsReadiness(
   }
   if (instance.status === "error") {
     return {
-      heading: resolve(msg("Check {label}", { label })),
+      heading: resolve(msg`Check ${{ label }}`),
       message:
-        instance.message ??
-        resolve(msg("{label} reported a problem. Check it in Providers.", { label })),
+        instance.message ?? resolve(msg`${{ label }} reported a problem. Check it in Providers.`),
       tone: "warning",
       blocksChanges: false,
     };
   }
   if (instance.auth.status === "unauthenticated") {
     return {
-      heading: resolve(msg("Check {label}", { label })),
+      heading: resolve(msg`Check ${{ label }}`),
       message: resolve(
-        msg("{label} is not signed in. If plugin commands fail, sign in on Providers.", { label }),
+        msg`${{ label }} is not signed in. If plugin commands fail, sign in on Providers.`,
       ),
       tone: "info",
       blocksChanges: false,
@@ -295,5 +290,7 @@ export function groupPluginsByMarketplace(
 }
 
 export function pluginCountLabel(count: number, resolve: MessageResolver = m): string {
-  return resolve(msg("{count, plural, one {{count} plugin} other {{count} plugins}}", { count }));
+  return resolve(
+    msg`${plural({ count }, { one: part`${{ count }} plugin`, other: part`${{ count }} plugins` })}`,
+  );
 }

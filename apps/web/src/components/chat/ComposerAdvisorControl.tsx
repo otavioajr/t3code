@@ -39,8 +39,8 @@ export const ComposerAdvisorControl = memo(function ComposerAdvisorControl(props
     reportFailure: false,
   });
   const label = props.requested
-    ? gt("Advisor is on for this message. Click to turn it off")
-    : gt("Ask the advisor before the agent answers this message");
+    ? gt`Advisor is on for this message. Click to turn it off`
+    : gt`Ask the advisor before the agent answers this message`;
   const advisor = props.thread?.advisorModelSelection ?? props.settingsAdvisor;
   const pickAdvisor = async (instanceId: ProviderInstanceId, model: string) => {
     if (!props.thread) return;
@@ -56,7 +56,7 @@ export const ComposerAdvisorControl = memo(function ComposerAdvisorControl(props
       },
     });
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt("Advisor model not saved") });
+      toastManager.add({ type: "error", title: gt`Advisor model not saved` });
     }
   };
   return (
@@ -73,7 +73,7 @@ export const ComposerAdvisorControl = memo(function ComposerAdvisorControl(props
             modelOptionsByInstance={props.modelOptionsByInstance}
             size="xs"
             compact
-            triggerAriaLabel={gt("Advisor model for this thread")}
+            triggerAriaLabel={gt`Advisor model for this thread`}
             {...(props.getModelDisabledReason
               ? { getModelDisabledReason: props.getModelDisabledReason }
               : {})}

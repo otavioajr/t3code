@@ -14,8 +14,8 @@ function SettingsPluginsRoute() {
       <SettingsPageContainer>
         <p className="text-sm text-muted-foreground">
           {scope.kind === "environment"
-            ? gt("Reconnect {label} to manage its plugins.", { label: scope.label })
-            : gt("Connect an environment to manage its plugins.")}
+            ? gt`Reconnect ${{ label: scope.label }} to manage its plugins.`
+            : gt`Connect an environment to manage its plugins.`}
         </p>
       </SettingsPageContainer>
     );

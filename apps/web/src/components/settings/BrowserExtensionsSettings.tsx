@@ -139,9 +139,7 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
     <>
       <SettingsRow
         {...searchableSetting("browser-extensions")}
-        description={gt(
-          "Load unpacked Chromium extensions. Only part of the chrome.* API works, and there is no Web Store, toolbar icon, or popup. Incognito profiles skip them. Reload tabs after changes.",
-        )}
+        description={gt`Load unpacked Chromium extensions. Only part of the chrome.* API works, and there is no Web Store, toolbar icon, or popup. Incognito profiles skip them. Reload tabs after changes.`}
         control={
           <Menu>
             <MenuTrigger
@@ -193,7 +191,7 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
                       size="icon-xs"
                       variant="ghost"
                       disabled={disabled || busy}
-                      aria-label={gt("Remove {name}", { name: extension.name })}
+                      aria-label={gt`Remove ${{ name: extension.name }}`}
                       onClick={() => {
                         const bridge = previewBridge;
                         if (bridge) void change(() => bridge.removeBrowserExtension(extension.id));
@@ -216,7 +214,7 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
                     void change(() => bridge.setBrowserExtensionEnabled(extension.id, checked));
                   }
                 }}
-                aria-label={gt("{name} enabled", { name: extension.name })}
+                aria-label={gt`${{ name: extension.name }} enabled`}
               />
             </div>
           }
@@ -225,7 +223,7 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
       <Dialog open={picker !== null} onOpenChange={(open) => !open && setPicker(null)}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Import from {label}", { label: picker?.label ?? "" })}</DialogTitle>
+            <DialogTitle>{gt`Import from ${{ label: picker?.label ?? "" }}`}</DialogTitle>
             <DialogDescription>
               <T>
                 The extension is copied, so updating or removing it in the browser does not affect
@@ -257,8 +255,8 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
                       onClick={() => void importFromPicker(installed.id)}
                     >
                       {installed.added
-                        ? gt("Added")
-                        : gt("Add", { $context: "button, adds an extension" })}
+                        ? gt`Added`
+                        : gt({ context: "button, adds an extension" })`Add`}
                     </Button>
                   </li>
                 ))}

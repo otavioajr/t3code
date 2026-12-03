@@ -1,9 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - Tests kill the server or its helper and watch commands through a FIFO.
 import { isWindowsCommandNotFound } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -42,9 +44,11 @@ function makeHandle(input: {
   readonly stdin?: ChildProcessSpawner.ChildProcessHandle["stdin"];
   readonly exitCode?: Effect.Effect<ChildProcessSpawner.ExitCode>;
 }) {
+  const exitCode = input.exitCode ?? Effect.succeed(ChildProcessSpawner.ExitCode(input.code ?? 0));
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
-    exitCode: input.exitCode ?? Effect.succeed(ChildProcessSpawner.ExitCode(input.code ?? 0)),
+    exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -316,8 +320,16 @@ describe("ProcessRunner.layer", () => {
       Effect.gen(function* () {
         const runner = yield* ProcessRunner.ProcessRunner;
         const result = yield* runner.run({ command: "sh", args: ["-c", "echo $PPID"] });
+        const helper = expectHelperPid(result.stdout);
 
-        expectHelperPid(result.stdout);
+        // A helper that inherits the server's stdout or stderr shares that file, and a stalled
+        // reader then blocks the server's own writes, so the helper must open its own.
+        for (const fd of [1, 2]) {
+          const own = NodeFS.readlinkSync(`/proc/${process.pid}/fd/${fd}`);
+          // Output discarded to /dev/null matches the helper's own /dev/null, so there is no signal.
+          if (own !== "/dev/null")
+            expect(NodeFS.readlinkSync(`/proc/${helper}/fd/${fd}`)).not.toBe(own);
+        }
       }).pipe(Effect.provide(layerLaunched.pipe(Layer.provide(NodeServices.layer)))),
   );
 
@@ -451,12 +463,17 @@ describe("ProcessRunner.layer", () => {
         launcher.disconnect();
         // The helper outlives its commands, so its exit means they are gone.
         yield* exited;
-        const state = yield* fs.readFileString(`/proc/${descendant}/stat`).pipe(
-          Effect.map((stat) => stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]),
+        // The descendant can still be exiting when the helper is gone, but the kernel keeps
+        // the SIGKILL in its shared pending set until it is reaped.
+        const killed = yield* fs.readFileString(`/proc/${descendant}/status`).pipe(
+          Effect.map((status) => {
+            const pending = /^ShdPnd:\s*([0-9a-f]+)$/m.exec(status)?.[1] ?? "0";
+            return (BigInt(`0x${pending}`) & (1n << 8n)) !== 0n ? "killed" : "alive";
+          }),
           Effect.orElseSucceed(() => "gone"),
         );
 
-        expect(["gone", "Z"]).toContain(state);
+        expect(["gone", "killed"]).toContain(killed);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -525,12 +542,19 @@ describe("ProcessRunner.layer", () => {
         });
         yield* Scope.close(scope, Exit.void);
         yield* exited;
-        const state = yield* fs.readFileString(`/proc/${pid}/stat`).pipe(
-          Effect.map((stat) => stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]),
-          Effect.orElseSucceed(() => "gone"),
+        // The command may still be starting (running, not sleeping), so look for a kill instead:
+        // SIGKILL pending, or an exit under way. Status is read first so a kill delivered in
+        // between still shows as PF_EXITING (0x4) or a zombie in stat.
+        const status = yield* fs.readFileString(`/proc/${pid}/status`);
+        const stat = yield* fs.readFileString(`/proc/${pid}/stat`);
+        const [state, , , , , , flags] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+        const pending = ["SigPnd", "ShdPnd"].map((name) =>
+          BigInt(`0x${new RegExp(`^${name}:\\s*(\\w+)`, "m").exec(status)?.[1]}`),
         );
 
-        expect(state).toBe("S");
+        expect(state).not.toMatch(/^[ZX]$/);
+        expect(Number(flags) & 0x4).toBe(0);
+        expect(pending.map((mask) => mask & 0x100n)).toEqual([0n, 0n]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -592,6 +616,37 @@ describe("ProcessRunner.layer", () => {
           ),
         ),
       ),
+  );
+
+  // A host-wide /tmp cleanup can delete the helper's socket directory while the server runs.
+  it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "keeps launching commands after the helper's socket directory is deleted",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tmpdir = yield* fs.makeTempDirectoryScoped();
+        vi.stubEnv("TMPDIR", tmpdir);
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+        const runner = Context.get(
+          yield* Layer.build(ProcessRunner.layer.pipe(Layer.provide(ProcessLauncher.layerServer))),
+          ProcessRunner.ProcessRunner,
+        );
+        const parentPid = runner
+          .run({ command: "sh", args: ["-c", "echo $PPID"] })
+          .pipe(Effect.map((result) => expectHelperPid(result.stdout)));
+        yield* parentPid;
+        const proxyDirectories = (yield* fs.readDirectory(tmpdir)).filter((name) =>
+          name.startsWith("effect-proxy-"),
+        );
+        expect(proxyDirectories).toHaveLength(1);
+        yield* fs.remove(`${tmpdir}/${proxyDirectories[0]}`, { recursive: true });
+
+        // One failed launch while the loss is noticed is acceptable; a permanent outage is not.
+        yield* Effect.ignore(runner.run({ command: "true", args: [] }));
+        const result = yield* runner.run({ command: "echo", args: ["still launching"] });
+
+        expect(result.stdout.trim()).toBe("still launching");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   // Under load the server reads the helper's replies late; that is not a hung helper.

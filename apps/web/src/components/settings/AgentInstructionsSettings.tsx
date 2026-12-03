@@ -15,7 +15,7 @@ import {
 export function AgentInstructionsSection() {
   const gt = useGT();
   return useOptionalSettingsScope() === null ? null : (
-    <SettingsSection title={gt("Agent rules")}>
+    <SettingsSection title={gt`Agent rules`}>
       <ScopedAgentInstructionsSettings />
     </SettingsSection>
   );
@@ -36,13 +36,11 @@ function ScopedAgentInstructionsSettings() {
       serverScoped
       settingKeys={["agentInstructions"]}
       {...searchableSetting("agent-instructions")}
-      description={gt(
-        "Added to the instructions of every agent on this environment, for all providers. Applies from the agent's next turn or session.",
-      )}
+      description={gt`Added to the instructions of every agent on this environment, for all providers. Applies from the agent's next turn or session.`}
       resetAction={
         mixed || settings.agentInstructions !== "" ? (
           <SettingResetButton
-            ariaLabel={gt("Clear agent rules")}
+            ariaLabel={gt`Clear agent rules`}
             onClick={() => updateSettings({ agentInstructions: "" })}
           />
         ) : null
@@ -51,7 +49,7 @@ function ScopedAgentInstructionsSettings() {
       <div className="mt-3 max-w-2xl pb-3.5">
         <Textarea
           key={`${scopeKey}:${mixed}:${settings.agentInstructions}`}
-          aria-label={gt("Agent rules")}
+          aria-label={gt`Agent rules`}
           onChange={() => {
             edited.current = true;
           }}
@@ -59,8 +57,8 @@ function ScopedAgentInstructionsSettings() {
           defaultValue={mixed ? "" : settings.agentInstructions}
           placeholder={
             mixed
-              ? gt("Mixed. Enter rules to apply to all selected targets.")
-              : gt("Answer in Portuguese. Ask before running commands that change anything.")
+              ? gt`Mixed. Enter rules to apply to all selected targets.`
+              : gt`Answer in Portuguese. Ask before running commands that change anything.`
           }
           onBlur={(event) => {
             const value = event.target.value.trim();

@@ -65,7 +65,7 @@ function AdvisorModelRow() {
     if (reason) {
       toastManager.add({
         type: "error",
-        title: gt("Advisor model not saved"),
+        title: gt`Advisor model not saved`,
         description: reason,
       });
       return;
@@ -78,9 +78,7 @@ function AdvisorModelRow() {
       settingKeys={["advisorModelSelection"]}
       mixed={mixed}
       {...searchableSetting("advisor-model")}
-      description={gt(
-        "Model agents consult for a second opinion. Threads can pick their own. When disabled, use the text generation model.",
-      )}
+      description={gt`Model agents consult for a second opinion. Threads can pick their own. When disabled, use the text generation model.`}
       control={
         connectedEnvironments.length === 0 ? (
           <span className="text-sm text-muted-foreground">
@@ -103,7 +101,7 @@ function AdvisorModelRow() {
                   instanceEntries={instanceEntries}
                   modelOptionsByInstance={modelOptionsByInstance}
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                  triggerAriaLabel={gt("Advisor model")}
+                  triggerAriaLabel={gt`Advisor model`}
                   getModelDisabledReason={modelDisabledReason}
                   onInstanceModelChange={(instanceId, model) =>
                     setModel(createModelSelection(instanceId, model))
@@ -138,7 +136,7 @@ function AdvisorModelRow() {
                     : null,
                 })
               }
-              aria-label={gt("Use a separate advisor model")}
+              aria-label={gt`Use a separate advisor model`}
             />
           </div>
         )
@@ -154,22 +152,20 @@ export function AdvisorSettings() {
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["advisorAutoConsult"]);
   return (
-    <SettingsSection id="advisor" title={gt("Advisor")}>
+    <SettingsSection id="advisor" title={gt`Advisor`}>
       <AdvisorModelRow />
       <SettingsRow
         serverScoped
         settingKeys={["advisorAutoConsult"]}
         mixed={mixed}
         {...searchableSetting("advisor-auto-consult")}
-        description={gt(
-          "Agents decide when to consult the advisor, such as before a design decision or after failed attempts. Off, they consult it only when you turn on Advisor for a message.",
-        )}
+        description={gt`Agents decide when to consult the advisor, such as before a design decision or after failed attempts. Off, they consult it only when you turn on Advisor for a message.`}
         control={
           <Switch
             mixed={mixed}
             checked={mixed ? false : settings.advisorAutoConsult}
             onCheckedChange={(checked) => updateSettings({ advisorAutoConsult: Boolean(checked) })}
-            aria-label={gt("Consult the advisor automatically")}
+            aria-label={gt`Consult the advisor automatically`}
           />
         }
       />

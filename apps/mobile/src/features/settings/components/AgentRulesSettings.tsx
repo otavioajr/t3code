@@ -28,24 +28,22 @@ export function AgentRulesSettings(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves an unsent agent rules draft to server settings when the section unmounts
   useEffect(() => () => saveDraft(), []);
   return (
-    <SettingsSection title={gt("Agent rules")} footer={props.footer}>
+    <SettingsSection title={gt`Agent rules`} footer={props.footer}>
       <View className="gap-2 px-4 py-3">
         <Text className="text-sm text-foreground-muted">
-          {gt(
-            "Added to the instructions of every agent on this environment, for all providers. Applies from the agent's next turn or session.",
-          )}
+          {gt`Added to the instructions of every agent on this environment, for all providers. Applies from the agent's next turn or session.`}
         </Text>
         <AppTextInput
           key={props.rules}
-          accessibilityLabel={gt("Agent rules")}
+          accessibilityLabel={gt`Agent rules`}
           onChangeText={(text) => {
             draft.current = { text, over: props.rules };
           }}
           defaultValue={props.rules ?? ""}
           placeholder={
             props.rules === null
-              ? gt("Mixed. Enter rules to apply to all selected targets.")
-              : gt("Answer in Portuguese. Ask before running commands that change anything.")
+              ? gt`Mixed. Enter rules to apply to all selected targets.`
+              : gt`Answer in Portuguese. Ask before running commands that change anything.`
           }
           editable={!props.disabled}
           multiline

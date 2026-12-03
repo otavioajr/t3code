@@ -45,7 +45,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             ref={triggerRef}
             size={size}
             className="shrink-0"
-            aria-label={gt("More composer controls")}
+            aria-label={gt`More composer controls`}
             data-composer-shortcut={props.showPermissions !== false ? "composer.mode" : undefined}
           />
         }
@@ -56,7 +56,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
         {props.showInteractionModeToggle ? (
           <>
             <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
-              {gt("Mode", { $context: "heading for the chat or plan interaction mode" })}
+              {gt({ context: "heading for the chat or plan interaction mode" })`Mode`}
             </div>
             <MenuRadioGroup
               value={props.interactionMode}
@@ -66,10 +66,10 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               }}
             >
               <MenuRadioItem value="default">
-                {gt("Chat", { $context: "interaction mode" })}
+                {gt({ context: "interaction mode" })`Chat`}
               </MenuRadioItem>
               <MenuRadioItem value="plan">
-                {gt("Plan", { $context: "interaction mode" })}
+                {gt({ context: "interaction mode" })`Plan`}
               </MenuRadioItem>
             </MenuRadioGroup>
             {props.showPermissions !== false ? <MenuDivider /> : null}

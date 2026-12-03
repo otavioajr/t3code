@@ -232,16 +232,14 @@ export const PlanPanel = memo(function PlanPanel({
     <div className="flex size-full min-h-0 min-w-0 flex-col" data-plan-panel="true">
       <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5">
         <nav
-          aria-label={gt("Plan breadcrumb")}
+          aria-label={gt`Plan breadcrumb`}
           className="flex min-w-0 flex-1 items-center gap-1 text-sm text-muted-foreground"
         >
           <span className="shrink-0">
             <T>Plans</T>
           </span>
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate font-medium text-foreground">
-            {title ?? gt("Plan")}
-          </span>
+          <span className="min-w-0 truncate font-medium text-foreground">{title ?? gt`Plan`}</span>
         </nav>
         {planMarkdown === null ? null : (
           <>
@@ -255,7 +253,7 @@ export const PlanPanel = memo(function PlanPanel({
                   render={
                     <Button
                       size="icon-xs"
-                      aria-label={gt("Build options")}
+                      aria-label={gt`Build options`}
                       disabled={buildDisabled}
                     />
                   }

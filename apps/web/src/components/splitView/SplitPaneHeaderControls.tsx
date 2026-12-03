@@ -39,19 +39,19 @@ export function SplitPaneHeaderControls(props: {
     <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
       <Menu>
         <MenuTrigger
-          render={<Button variant="ghost" size="icon-xs" aria-label={gt("Split view options")} />}
+          render={<Button variant="ghost" size="icon-xs" aria-label={gt`Split view options`} />}
         >
           <Columns2Icon />
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuItem disabled={!panels.terminalAvailable} onClick={panels.onToggleTerminal}>
-            {panels.terminalOpen ? gt("Hide terminal") : gt("Show terminal")}
+            {panels.terminalOpen ? gt`Hide terminal` : gt`Show terminal`}
           </MenuItem>
           <MenuItem onClick={panels.onToggleThreadPanel}>
-            {panels.threadPanelOpen ? gt("Hide thread details") : gt("Show thread details")}
+            {panels.threadPanelOpen ? gt`Hide thread details` : gt`Show thread details`}
           </MenuItem>
           <MenuItem disabled={!panels.rightPanelAvailable} onClick={panels.onToggleRightPanel}>
-            {panels.rightPanelOpen ? gt("Hide side panel") : gt("Show side panel")}
+            {panels.rightPanelOpen ? gt`Hide side panel` : gt`Show side panel`}
           </MenuItem>
           <MenuSeparator />
           {SPLIT_MENU_ITEMS.map(([command, label]) => {
@@ -68,7 +68,7 @@ export function SplitPaneHeaderControls(props: {
       <Button
         variant="ghost"
         size="icon-xs"
-        aria-label={gt("Close split")}
+        aria-label={gt`Close split`}
         onClick={props.pane.close}
       >
         <XIcon />
