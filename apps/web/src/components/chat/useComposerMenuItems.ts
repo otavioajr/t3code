@@ -73,8 +73,6 @@ export function useComposerMenuItems({
   pullRequestProjectId,
   pullRequestRepository,
   threadPullRequests,
-  planCommandAvailable,
-  defaultCommandAvailable,
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
@@ -95,10 +93,6 @@ export function useComposerMenuItems({
   readonly pullRequestProjectId: ProjectId | null;
   readonly pullRequestRepository: string | null;
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
-  /** The built-in /plan applies: the provider has the native toggle or no /plan of its own. */
-  readonly planCommandAvailable: boolean;
-  /** /default leaves plan mode; without the native toggle it only applies while plan-first is on. */
-  readonly defaultCommandAvailable: boolean;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
@@ -279,29 +273,6 @@ export function useComposerMenuItems({
           label: "/model",
           description: gt`Switch response model for this thread`,
         },
-        // A provider with its own /plan and no native toggle keeps that command instead.
-        ...(planCommandAvailable
-          ? ([
-              {
-                id: "slash:plan",
-                type: "slash-command",
-                command: "plan",
-                label: "/plan",
-                description: gt`Plan first, then review and build`,
-              },
-            ] as const)
-          : []),
-        ...(defaultCommandAvailable
-          ? ([
-              {
-                id: "slash:default",
-                type: "slash-command",
-                command: "default",
-                label: "/default",
-                description: gt`Switch this thread back to normal build mode`,
-              },
-            ] as const)
-          : []),
         ...(sideChatAvailable
           ? ([
               {

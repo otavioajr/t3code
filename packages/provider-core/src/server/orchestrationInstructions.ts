@@ -29,9 +29,6 @@ Ordinary coding tasks need no T3 tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
-  `### Planning first
-
-When the user wants to plan, design, or think through an approach before implementing (in any language, e.g. "vamos planejar", "plan first", "antes de implementar"), or asks to see a plan, deliver it with the T3 \`create_plan\` tool, never as a chat reply. Investigate read-only first, edit no files, call \`create_plan\` once with the full plan, then reply in one or two sentences. Exception: in plan mode, if your harness has its own way to present a plan, use that.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `

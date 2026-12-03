@@ -41,7 +41,6 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
-import { useImplementPlanInNewThread } from "./chat/useProposedPlanSend";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -89,7 +88,6 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
-  type PlanId,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
@@ -183,10 +181,8 @@ import {
   derivePhase,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
-  findLatestProposedPlan,
   findLatestTaskList,
   findRevertCheckpoint,
-  hasActionableProposedPlan,
   isLatestRunSettled,
   type TimelineEntry,
 } from "../session-logic";
@@ -201,12 +197,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
 import { PopoverCreateHandle } from "./ui/popover";
-import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
-import { buildPlanImplementationPrompt, buildPlanSubagentBuildPrompt } from "../proposedPlan";
-import { resolveAppModelSelectionForInstance } from "../modelSelection";
-import { PlanPanel, type PlanBuildChoice, type PlanPanelModelPickerInput } from "./chat/PlanPanel";
 import {
-  planSurface,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
   selectThreadPanelOpen,
@@ -419,11 +410,9 @@ import {
   deriveCommittedServerUserMessageIds,
   deriveTimelineWorking,
   dismissBranchMismatchForSession,
-  shouldShowPlanFollowUpPrompt,
   shouldRenderPreviewMiniPlayer,
   deriveLockedProvider,
   resolveFileAttachmentUrl,
-  resolveComposerInteractionMode,
   resolveComposerProviderSelection,
   resolveThreadMetadataUpdateForNextTurn,
   resolveSendEnvMode,
@@ -765,9 +754,6 @@ export default function ChatView(props: ChatViewProps) {
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
-  );
-  const composerInteractionMode = useComposerDraftStore(
-    (store) => store.getComposerDraft(composerDraftTarget)?.interactionMode ?? null,
   );
   const composerActiveProvider = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
@@ -1622,30 +1608,20 @@ export default function ChatView(props: ChatViewProps) {
     activeProject?.id ?? null,
   );
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
-  const { selectedProviderEntry, requestedDriverKind, lockedContinuationGroupKey } =
-    resolveComposerProviderSelection({
-      entries: providerInstanceEntries,
-      candidateInstanceIds: [
-        selectedProviderByThreadId,
-        activeRuntime?.providerInstanceId,
-        activeThreadModelInstanceId,
-        activeProjectDefaultModelSelection?.instanceId,
-      ],
-      lockedProvider,
-      lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
-    });
+  const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
+    entries: providerInstanceEntries,
+    candidateInstanceIds: [
+      selectedProviderByThreadId,
+      activeRuntime?.providerInstanceId,
+      activeThreadModelInstanceId,
+      activeProjectDefaultModelSelection?.instanceId,
+    ],
+    lockedProvider,
+    lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
+  });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const {
-    enabled: interactionModeEnabled,
-    interactionMode,
-    planFirst,
-  } = resolveComposerInteractionMode({
-    provider: activeProviderStatus,
-    interactionMode:
-      composerInteractionMode ?? activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
-  });
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -1702,19 +1678,6 @@ export default function ChatView(props: ChatViewProps) {
   );
   const onHeldRequestIdsChange = useStableCallback((requestIds: ReadonlySet<string>) => {
     setHeldApprovalRequestIds((current) => (shallow(current, requestIds) ? current : requestIds));
-  });
-  const activeProposedPlan = (() => {
-    if (!latestRunSettled) {
-      return null;
-    }
-    return findLatestProposedPlan(serverProjection, activeLatestRun?.runId ?? null);
-  })();
-  const showPlanFollowUpPrompt = shouldShowPlanFollowUpPrompt({
-    pendingUserInputCount: pendingUserInputs.length,
-    interactionMode,
-    latestTurnSettled: latestRunSettled,
-    hasActionableProposedPlan: hasActionableProposedPlan(activeProposedPlan),
-    hasComposerAttachments: composerHasAttachments,
   });
   // Answering an approval or question on any client resumes quota spending, so include it in the key.
   const usageLimitsKey =
@@ -2261,7 +2224,7 @@ export default function ChatView(props: ChatViewProps) {
         threadId: activeThreadId,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
-        interactionMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",
       },
     });
@@ -2918,8 +2881,7 @@ export default function ChatView(props: ChatViewProps) {
     activeEnvironmentUnavailable ||
     feedbackUploading ||
     pendingApprovals.length > 0 ||
-    pendingUserInputs.length > 0 ||
-    showPlanFollowUpPrompt;
+    pendingUserInputs.length > 0;
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
   const freshSessionAvailable =
@@ -3366,14 +3328,11 @@ export default function ChatView(props: ChatViewProps) {
 
   const {
     getModelDisabledReason,
-    handleInteractionModeChange,
-    handleInteractionModeChangeStable,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
     openProviderSetupStable,
-    toggleInteractionModeStable,
   } = useComposerSelection({
     environmentId,
     composerDraftTarget,
@@ -3387,9 +3346,6 @@ export default function ChatView(props: ChatViewProps) {
     supportsProviderSwitchingViaHandoff,
     multipleModelSelections,
     runtimeMode,
-    interactionMode,
-    interactionModeEnabled,
-    planFirst,
     isLocalDraftThread,
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
@@ -3409,7 +3365,6 @@ export default function ChatView(props: ChatViewProps) {
     threadDetailLoading,
     activeEnvironmentUnavailable,
     runtimeMode,
-    interactionMode,
     localCheckoutBranchMismatch,
     composerRef,
     persistThreadSettingsForNextTurn,
@@ -3417,22 +3372,7 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const onImplementPlanInNewThread = useImplementPlanInNewThread({
-    environmentId,
-    routeThreadKey,
-    activeThread,
-    activeThreadBranch,
-    activeProposedPlan,
-    isServerThread,
-    isSendBusy,
-    composerRef,
-    beginLocalDispatch,
-    resetLocalDispatch,
-    activeProject,
-    activeEnvironmentUnavailable,
-    defaultRuntimeMode,
-  });
-  const { onSend, submitPlanFollowUp, captureDetachedSend } = useComposerSend({
+  const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -3445,7 +3385,6 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeProjectIsScratch,
     activeProjectDefaultModelSelection,
-    activeProposedPlan,
     activeMessageCount,
     isServerThread,
     isLocalDraftThread,
@@ -3478,7 +3417,6 @@ export default function ChatView(props: ChatViewProps) {
     keepFullHistory,
     freshSessionAvailable: freshSessionCommandAvailable,
     resumeCompactionTokens,
-    showPlanFollowUpPrompt,
     usageLimitsKey,
     usageLimitsOffered,
     openUsageLimits,
@@ -3508,14 +3446,12 @@ export default function ChatView(props: ChatViewProps) {
     setKeepFullHistory,
     anchorNewTurn,
     acknowledgeActiveThreadWoke,
-    handleInteractionModeChange,
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
     sideChatDisabledReason,
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   });
-  const onImplementPlanInNewThreadStable = useStableCallback(onImplementPlanInNewThread);
 
   const onWorktreeSetupWorkLocally = () => {
     if (!worktreeSetup || worktreeSetup.phase !== "running" || !draftId) {
@@ -3756,150 +3692,6 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommand: runSideChatShellCommandStable,
   };
 
-  const planTitlesById = new Map<string, string>();
-  for (const surface of renderedRightPanelSurfaces) {
-    if (surface.kind !== "plan") continue;
-    const plan = serverProjection?.plans.find(
-      (candidate) => candidate.kind === "proposed_plan" && candidate.id === surface.planId,
-    );
-    const title = plan?.kind === "proposed_plan" ? proposedPlanTitle(plan.markdown) : null;
-    if (title) planTitlesById.set(surface.planId, title);
-  }
-  // The Build actions of a plan tab apply to the thread's current plan while it is actionable.
-  // Mirrors what the Build handlers require, so a button is never enabled for a silent no-op.
-  const canBuildActivePlan =
-    activeProposedPlan !== null &&
-    hasActionableProposedPlan(activeProposedPlan) &&
-    pendingUserInputs.length === 0 &&
-    canOperateThread &&
-    isServerThread &&
-    activeProject !== null &&
-    selectedProviderEntry !== undefined &&
-    !activeEnvironmentUnavailable &&
-    !isSendBusy &&
-    phase !== "connecting";
-  // Review Plan is offered for any actionable plan, with or without the plan-mode toggle.
-  const showPlanReviewBanner =
-    showPlanFollowUpPrompt ||
-    (activeProposedPlan !== null &&
-      hasActionableProposedPlan(activeProposedPlan) &&
-      pendingUserInputs.length === 0 &&
-      !composerHasAttachments);
-  // The panel's pick as a ModelSelection with its own trait options. Undefined keeps the
-  // composer's own model.
-  const toPlanBuildModelSelection = (
-    choice: PlanBuildChoice | undefined,
-  ): ModelSelection | undefined => {
-    if (!choice) return undefined;
-    const model = resolveAppModelSelectionForInstance(
-      choice.instanceId,
-      settings,
-      providerStatuses,
-      choice.model,
-    );
-    if (!model) return undefined;
-    return choice.options !== undefined && choice.options.length > 0
-      ? { instanceId: choice.instanceId, model, options: [...choice.options] }
-      : { instanceId: choice.instanceId, model };
-  };
-  // The same implementation prompt and mode switch the composer's Implement button sends.
-  const onBuildPlan = (modelSelection?: ModelSelection) => {
-    if (!activeProposedPlan || !canBuildActivePlan) return;
-    void submitPlanFollowUp({
-      text: buildPlanImplementationPrompt(activeProposedPlan.planMarkdown),
-      interactionMode: "default",
-      ...(modelSelection ? { modelSelection } : {}),
-    });
-  };
-  const onBuildPlanStable = useStableCallback(() => onBuildPlan());
-  // Runs on the composer's model: the main agent delegates to a subagent on the panel's pick (or
-  // on its own model when nothing was picked) and reviews the result.
-  const onBuildPlanWithSubagent = (choice: PlanBuildChoice | undefined) => {
-    if (!activeProposedPlan || !canBuildActivePlan) return;
-    const target =
-      toPlanBuildModelSelection(choice) ??
-      composerRef.current?.getSendContext().selectedModelSelection;
-    if (!target) return;
-    void submitPlanFollowUp({
-      text: buildPlanSubagentBuildPrompt({
-        planMarkdown: activeProposedPlan.planMarkdown,
-        target: {
-          providerInstanceId: target.instanceId,
-          model: target.model,
-          options: target.options,
-        },
-      }),
-      interactionMode: "default",
-    });
-  };
-  const onOpenPlan = (planId: PlanId) => {
-    if (activeThreadRef) useRightPanelStore.getState().openPlan(activeThreadRef, planId);
-  };
-  const onOpenPlanStable = useStableCallback(onOpenPlan);
-  const planPanelModelPicker: PlanPanelModelPickerInput = {
-    environmentId,
-    composerDraftTarget,
-    providers: providerStatuses,
-    settings,
-    instanceEntries: providerInstanceEntries,
-    selectedInstanceId: activeProviderInstanceId,
-    selectedProvider,
-    threadModelSelection: activeThread?.modelSelection,
-    projectModelSelection: activeProjectDefaultModelSelection,
-    lockedProvider: modelPickerLockedProvider,
-    lockedContinuationGroupKey,
-    keybindings,
-    disabled: isSendBusy,
-    getModelDisabledReason,
-    onOpenProviderSetup: openProviderSetupStable,
-  };
-  // A plan that arrives while the thread is open opens its tab once. Plans already in the
-  // thread when it is first observed, and any plan seen before, never open it again, so a tab
-  // the user closed stays closed.
-  const observedProposedPlansRef = useRef<{ threadKey: string; ids: Set<PlanId> } | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the right panel store's plan tab when a plan arrives from the server
-  useEffect(() => {
-    if (!activeThreadRef || activeThreadKey === null || !isServerThread) return;
-    if (serverProjection === null || threadDetailLoading || !clientSettingsHydrated) return;
-    const observed = observedProposedPlansRef.current;
-    if (observed?.threadKey !== activeThreadKey) {
-      observedProposedPlansRef.current = {
-        threadKey: activeThreadKey,
-        ids: new Set(
-          serverProjection.plans.flatMap((plan) =>
-            plan.kind === "proposed_plan" ? [plan.id] : [],
-          ),
-        ),
-      };
-      return;
-    }
-    if (activeProposedPlan === null || observed.ids.has(activeProposedPlan.id)) return;
-    observed.ids.add(activeProposedPlan.id);
-    if (
-      !hasActionableProposedPlan(activeProposedPlan) ||
-      !settings.proactivePanelsEnabled ||
-      shouldUsePlanSidebarSheet
-    ) {
-      return;
-    }
-    const panels = useRightPanelStore.getState();
-    panels.openProactive(
-      activeThreadRef,
-      planSurface(activeProposedPlan.id),
-      panels.getUserActionRevision(activeThreadRef),
-    );
-  }, [
-    activeProposedPlan,
-    activeThreadKey,
-    activeThreadRef,
-    clientSettingsHydrated,
-    isServerThread,
-    serverProjection,
-    settings.proactivePanelsEnabled,
-    shouldUsePlanSidebarSheet,
-    threadDetailLoading,
-  ]);
-
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
   }
@@ -3956,27 +3748,6 @@ export default function ChatView(props: ChatViewProps) {
           pendingSurfaceIds: pendingFileSurfaceIds,
           onOpenFile: openFileSurfaceStable,
           onPendingChange: handleFilePendingChangeStable,
-        }}
-        renderPlan={(surface) => {
-          const plan = serverProjection?.plans.find(
-            (candidate) => candidate.kind === "proposed_plan" && candidate.id === surface.planId,
-          );
-          return (
-            <PlanPanel
-              key={surface.id}
-              planMarkdown={plan?.kind === "proposed_plan" ? plan.markdown : null}
-              environmentId={activeThread.environmentId}
-              threadRef={activeThreadRef}
-              cwd={gitCwd ?? undefined}
-              buildDisabled={!canBuildActivePlan || activeProposedPlan?.id !== surface.planId}
-              onBuild={(choice) => onBuildPlan(toPlanBuildModelSelection(choice))}
-              onBuildWithSubagent={onBuildPlanWithSubagent}
-              onBuildInNewThread={(choice) =>
-                void onImplementPlanInNewThread(toPlanBuildModelSelection(choice))
-              }
-              modelPicker={planPanelModelPicker}
-            />
-          );
         }}
       />
     ) : null;
@@ -4217,9 +3988,7 @@ export default function ChatView(props: ChatViewProps) {
                   announceTurnStatus={!isProviderSubagent}
                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
                   // A fork would promote the side chat.
-                  {...(embedded
-                    ? {}
-                    : { onForkFromRun: onForkFromRunStable, onOpenPlan: onOpenPlanStable })}
+                  {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
                   onOpenThread={onOpenRelatedThreadStable}
                   parentThreadLink={parentThreadLink}
                   workflowOpening={workflowOpening}
@@ -4435,11 +4204,8 @@ export default function ChatView(props: ChatViewProps) {
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
                                 respondingRequestIds={respondingRequestIds}
-                                showPlanFollowUpPrompt={showPlanFollowUpPrompt}
-                                activeProposedPlan={activeProposedPlan}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
-                                interactionMode={planFirst ? "plan" : interactionMode}
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
@@ -4483,11 +4249,6 @@ export default function ChatView(props: ChatViewProps) {
                                 captureDetachedSend={captureDetachedSend}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
-                                onImplementPlanInNewThread={onImplementPlanInNewThreadStable}
-                                showPlanReviewBanner={showPlanReviewBanner}
-                                canBuildPlan={canBuildActivePlan}
-                                onBuildPlan={onBuildPlanStable}
-                                onOpenPlan={onOpenPlanStable}
                                 onSelectActivePendingUserInputOption={
                                   onSelectActivePendingUserInputOptionStable
                                 }
@@ -4504,9 +4265,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}
-                                toggleInteractionMode={toggleInteractionModeStable}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
-                                handleInteractionModeChange={handleInteractionModeChangeStable}
                                 focusComposer={focusComposerStable}
                                 scheduleComposerFocus={scheduleComposerFocusStable}
                                 setThreadError={setThreadError}
@@ -4829,7 +4588,6 @@ export default function ChatView(props: ChatViewProps) {
           desktopByTabId={activePreviewState.desktopByTabId}
           previewRuntimeTabId={resolvePreviewRuntimeTabId}
           terminalLabelsById={activeTerminalLabelsById}
-          planTitlesById={planTitlesById}
           onActivate={activateRightPanelSurfaceStable}
           onCloseSurface={closeRightPanelSurfaceStable}
           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}

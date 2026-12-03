@@ -1,20 +1,30 @@
-import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
-import { msg, T, useGT, Var } from "gt-react";
-import { memo, useState, useId } from "react";
+import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { memo, useState, useId, type ComponentProps } from "react";
+import { AssistantCitationSource } from "./AssistantCitationSource";
+import { findRevealRef } from "./markdownFindContext";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
+  AuthFilesystemWriteScope,
+  type EnvironmentId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import {
+  buildCollapsedProposedPlanPreviewMarkdown,
   buildProposedPlanMarkdownFilename,
   downloadPlanAsTextFile,
   normalizePlanMarkdownForExport,
 } from "../../proposedPlan";
-import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import ChatMarkdown from "../ChatMarkdown";
+import { EllipsisIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { cn } from "~/lib/utils";
+import { Badge } from "../ui/badge";
 import {
   Dialog,
   DialogDescription,
@@ -33,16 +43,35 @@ import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 export const ProposedPlanCard = memo(function ProposedPlanCard({
   planMarkdown,
   environmentId,
+  threadRef,
+  cwd,
   workspaceRoot,
-  onOpen,
+  findActive = false,
+  citationSource,
 }: {
   planMarkdown: string;
   environmentId: EnvironmentId;
+  threadRef?: ScopedThreadRef | undefined;
+  cwd: string | undefined;
   workspaceRoot: string | undefined;
-  /** Opens the plan in the right panel. */
-  onOpen: (() => void) | undefined;
+  findActive?: boolean;
+  citationSource?: Omit<ComponentProps<typeof AssistantCitationSource>, "children">;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const [expanded, setExpanded] = useState(false);
+  const expandKey =
+    citationSource?.request?.citation.messageId === citationSource?.messageId
+      ? (citationSource?.request?.key ?? null)
+      : null;
+  // A row remounted after its jump landed must not reopen a plan the user collapsed.
+  const [lastExpandKey, setLastExpandKey] = useState<string | null>(() =>
+    citationSource?.request?.activationRef.current.scrolled ? expandKey : null,
+  );
+  if (expandKey !== lastExpandKey) {
+    setLastExpandKey(expandKey);
+    if (expandKey !== null) setExpanded(true);
+  }
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
   const [lastSavePath, setLastSavePath] = useState("");
@@ -68,6 +97,16 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
     },
   });
   const title = proposedPlanTitle(planMarkdown) ?? gt`Proposed plan`;
+  const lineCount = planMarkdown.split("\n").length;
+  const canCollapse = planMarkdown.length > 900 || lineCount > 20;
+  const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
+  const collapsedPreview = canCollapse
+    ? buildCollapsedProposedPlanPreviewMarkdown(planMarkdown, { maxLines: 10 }, messages)
+    : null;
+  const isCollapsed = canCollapse && !expanded;
+  // Mount clipped plans during find to count hidden matches without revealing them.
+  const showPreview = isCollapsed && !findActive;
+  const revealRef = findRevealRef(() => setExpanded(true));
   const downloadFilename = buildProposedPlanMarkdownFilename(planMarkdown);
   const saveContents = normalizePlanMarkdownForExport(planMarkdown);
 
@@ -143,44 +182,91 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   };
 
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-border/80 bg-card/70 py-1.5 ps-3 pe-2">
-      <button
-        type="button"
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-label={gt`Open plan: ${{ title }}`}
-        disabled={onOpen === undefined}
-        onClick={onOpen}
-      >
-        <span className="shrink-0 text-xs text-muted-foreground">
-          <T>Created Plan</T>
-        </span>
-        {/* Same heading level as the message author headings in the timeline. */}
-        <h3 data-thread-find-text="true" className="truncate text-sm font-medium text-foreground">
-          {title}
-        </h3>
-        <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      </button>
-      <Menu>
-        <MenuTrigger
-          render={<Button aria-label={gt`Plan actions`} size="icon-xs" variant="ghost-muted" />}
-        >
-          <EllipsisIcon aria-hidden="true" className="size-4" />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem onClick={handleCopyPlan}>
-            {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
-          </MenuItem>
-          <MenuItem onClick={handleDownload}>
-            <T>Download as markdown</T>
-          </MenuItem>
-          <MenuItem
-            onClick={openSaveDialog}
-            disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+    <div className="rounded-2xl border border-border/80 bg-card/70 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Badge variant="secondary">{gt({ context: "badge, noun" })`Plan`}</Badge>
+          {}
+          <h3 data-thread-find-text="true" className="truncate text-sm font-medium text-foreground">
+            {title}
+          </h3>
+        </div>
+        <Menu>
+          <MenuTrigger
+            render={<Button aria-label={gt`Plan actions`} size="icon-xs" variant="outline" />}
           >
-            <T>Save to workspace</T>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+            <EllipsisIcon aria-hidden="true" className="size-4" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={handleCopyPlan}>
+              {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
+            </MenuItem>
+            <MenuItem onClick={handleDownload}>
+              <T>Download as markdown</T>
+            </MenuItem>
+            <MenuItem
+              onClick={openSaveDialog}
+              disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+            >
+              <T>Save to workspace</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
+      <div className="mt-4">
+        <div
+          ref={revealRef}
+          className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
+          data-thread-find-text="true"
+          data-thread-find-fold={isCollapsed ? "" : undefined}
+        >
+          {showPreview ? (
+            <ChatMarkdown
+              text={collapsedPreview ?? ""}
+              cwd={cwd}
+              environmentId={environmentId}
+              threadRef={threadRef}
+              isStreaming={false}
+              headingLevelOffset={3}
+            />
+          ) : citationSource ? (
+            <AssistantCitationSource {...citationSource}>
+              <ChatMarkdown
+                text={displayedPlanMarkdown}
+                cwd={cwd}
+                environmentId={environmentId}
+                threadRef={threadRef}
+                isStreaming={false}
+                headingLevelOffset={3}
+              />
+            </AssistantCitationSource>
+          ) : (
+            <ChatMarkdown
+              text={displayedPlanMarkdown}
+              cwd={cwd}
+              environmentId={environmentId}
+              threadRef={threadRef}
+              isStreaming={false}
+              headingLevelOffset={3}
+            />
+          )}
+          {isCollapsed ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card/95 via-card/80 to-transparent" />
+          ) : null}
+        </div>
+        {canCollapse ? (
+          <div className="mt-4 flex justify-center">
+            <Button
+              size="sm"
+              variant="outline"
+              data-scroll-anchor-ignore
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? gt`Collapse plan` : gt`Expand plan`}
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       <Dialog
         open={isSaveDialogOpen}

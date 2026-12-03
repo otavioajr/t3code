@@ -171,10 +171,6 @@
       "types": "./src/toolOutput.ts",
       "import": "./src/toolOutput.ts"
     },
-    "./createPlan": {
-      "types": "./src/createPlan.ts",
-      "import": "./src/createPlan.ts"
-    },
     "./appLinks": {
       "types": "./src/appLinks.ts",
       "import": "./src/appLinks.ts"

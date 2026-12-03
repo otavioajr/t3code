@@ -61,8 +61,6 @@ function cardTitle(surface: RightPanelSurface, resolve: MessageResolver = m): st
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
-    case "plan":
-      return resolve(msg("Plan"));
     case "workflow-run":
       return surface.title;
     case "issue":

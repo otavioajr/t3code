@@ -140,16 +140,6 @@ Type `/` for commands or `$` for skills from the selected environment and provid
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - The thread details card shows reported context usage; expand the **Context** row for the token count, or hide it under **Settings → Appearance → Thread details**. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
-## Plan mode
-
-Send `/plan` (or press **Shift+Tab**) to ask the agent for a plan before it changes anything. The
-plan appears in the conversation as a **Created Plan** card. Open it to read the plan in the right
-panel, then choose **Build** to implement it in this thread or in a new thread, optionally with a
-different model. **Build with subagent** keeps the main agent on its own model: it delegates the build to a T3
-subagent on the model chosen in the panel, then reviews the result. **Review Plan** above the
-composer offers the same Build action. Use `/default` to
-leave plan mode.
-
 ## Advisor
 
 The advisor is a second model the agent asks for an opinion. It sees only what the agent sends,

@@ -12,7 +12,7 @@ import {
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { Schema } from "effect";
 import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
-import { isPlanImplementationPrompt, stripPlanFirstPrompt } from "../../proposedPlan";
+import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 
 const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
 const REVIEW_COMMENT_BLOCK_PATTERN = /<review_comment\b[^>]*>[\s\S]*?<\/review_comment>/g;
@@ -142,8 +142,11 @@ export function recallableComposerPrompt(
     prompt = prompt.slice(0, start) + prompt.slice(end);
   }
 
-  const trimmed = stripPlanFirstPrompt(prompt.trim()).trim();
-  if (trimmed === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT || isPlanImplementationPrompt(trimmed)) {
+  const trimmed = prompt.trim();
+  if (
+    trimmed === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT ||
+    trimmed.startsWith(PLAN_IMPLEMENTATION_PROMPT_PREFIX)
+  ) {
     return "";
   }
   return trimmed;

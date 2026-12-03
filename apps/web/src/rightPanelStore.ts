@@ -3,13 +3,7 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import {
-  EnvironmentId,
-  RunId,
-  ThreadId,
-  type PlanId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -53,7 +47,6 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
-  "plan",
   "issue",
   "thread",
   "linked-thread",
@@ -115,8 +108,6 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
-  /** A proposed plan of this thread, read from the thread projection by id. */
-  | { id: `plan:${string}`; kind: "plan"; planId: PlanId }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -225,7 +216,7 @@ interface RightPanelStoreState {
   openProactive: (
     ref: ScopedThreadRef,
     request:
-      | Extract<RightPanelSurface, { kind: "pull-request" | "pull-requests" | "plan" }>
+      | Extract<RightPanelSurface, { kind: "pull-request" | "pull-requests" }>
       | { kind: "diff"; turnId: RunId },
     expectedUserActionRevision: number,
     activateExisting?: boolean,
@@ -234,14 +225,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      | "file"
-      | "terminal"
-      | "pull-request"
-      | "plan"
-      | "issue"
-      | "thread"
-      | "linked-thread"
-      | "workflow-run"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -276,7 +260,6 @@ interface RightPanelStoreState {
       detailTab?: PullRequestDetailTab;
     },
   ) => void;
-  openPlan: (ref: ScopedThreadRef, planId: PlanId) => void;
   openIssue: (ref: ScopedThreadRef, target: IssueSurfaceTarget) => void;
   /**
    * Makes `target` the panel's one tab, in place of the run it held. The panel opens only the
@@ -338,14 +321,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      | "file"
-      | "terminal"
-      | "pull-request"
-      | "plan"
-      | "issue"
-      | "thread"
-      | "linked-thread"
-      | "workflow-run"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -375,7 +351,6 @@ const singletonSurface = (
     | "preview"
     | "terminal"
     | "pull-request"
-    | "plan"
     | "issue"
     | "thread"
     | "linked-thread"
@@ -426,12 +401,6 @@ const terminalSurface = (terminalId: string): RightPanelSurface => ({
   resourceId: terminalId,
   terminalIds: [terminalId],
   activeTerminalId: terminalId,
-});
-
-export const planSurface = (planId: PlanId): Extract<RightPanelSurface, { kind: "plan" }> => ({
-  id: `plan:${planId}`,
-  kind: "plan",
-  planId,
 });
 
 export type PullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
@@ -803,6 +772,25 @@ function normalizeRevealLine(line: number | undefined): number | null {
  * v15 and older kept one tab strip; their threads get no stored layout, which reads as one
  * column holding one group of every tab with the same active tab.
  */
+// A same-version load skips `migrate`, so a tab kind this build dropped (such as the fork's old
+// `plan` tab) would come back blank. Such a state goes through the migration's own cleanup.
+export function sanitizeHydratedRightPanelState(persistedState: unknown): unknown {
+  if (!persistedState || typeof persistedState !== "object") return persistedState;
+  const byThreadKey = (persistedState as { byThreadKey?: unknown }).byThreadKey;
+  if (!byThreadKey || typeof byThreadKey !== "object") return persistedState;
+  const hasUnknownKind = Object.values(byThreadKey).some(
+    (thread) =>
+      Array.isArray((thread as { surfaces?: unknown } | null)?.surfaces) &&
+      (thread as { surfaces: unknown[] }).surfaces.some(
+        (surface) =>
+          !(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(
+            (surface as { kind?: unknown } | null)?.kind,
+          ),
+      ),
+  );
+  return hasUnknownKind ? migratePersistedRightPanelState(persistedState) : persistedState;
+}
+
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
@@ -831,13 +819,6 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     }
                     // Also drops kinds this build does not know, such as one a newer build saved.
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
-                    // The pre-v9 plan surface had a different shape, so only `plan:<planId>` survives.
-                    if (surface.kind === "plan") {
-                      return typeof surface.planId === "string" &&
-                        surface.id === `plan:${surface.planId}`
-                        ? [planSurface(surface.planId)]
-                        : [];
-                    }
                     if (surface.kind === "linked-thread") {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
@@ -1359,12 +1340,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openPlan: (ref, planId) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) =>
-            upsertSurface(current, planSurface(planId)),
-          ),
-        ),
       openTerminal: (ref, terminalId) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) =>
@@ -1847,6 +1822,10 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         ),
       }),
       migrate: migratePersistedRightPanelState,
+      merge: (persistedState, currentState) => ({
+        ...currentState,
+        ...(sanitizeHydratedRightPanelState(persistedState) as Partial<typeof currentState>),
+      }),
       onRehydrateStorage: () => (state) => {
         for (const thread of Object.values(state?.byThreadKey ?? {})) {
           for (const surface of thread.surfaces) {

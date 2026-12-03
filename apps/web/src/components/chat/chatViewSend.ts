@@ -2,7 +2,6 @@ import {
   CommandId,
   type EnvironmentId,
   type ModelSelection,
-  type ProviderInteractionMode,
   type ScopedThreadRef,
   type ThreadId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -42,7 +41,6 @@ import { getComposerPromptInjectionState, getComposerProviderState } from "./com
 import {
   formatOutgoingPrompt,
   getAntigravitySendBlockReason,
-  resolveComposerInteractionMode,
   cloneComposerImageForRetry,
   type ComposerSendSnapshot,
   readFileAsDataUrl,
@@ -51,7 +49,6 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
-import { buildPlanFirstPrompt } from "../../proposedPlan";
 import { fileContextReference, imageContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 
@@ -377,7 +374,6 @@ export function restoreComposerDraft(
 export interface MultipleModelTarget {
   readonly selection: ModelSelection;
   readonly text: string;
-  readonly interactionMode: ProviderInteractionMode;
 }
 
 /**
@@ -388,10 +384,8 @@ export function resolveMultipleModelTargets(input: {
   readonly selections: ReadonlyArray<ModelSelection>;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly messageText: string;
-  readonly planModeEnabled: boolean;
-  readonly interactionMode: ProviderInteractionMode;
 }): Array<MultipleModelTarget | { readonly error: string }> {
-  const { messageText, planModeEnabled } = input;
+  const { messageText } = input;
   return input.selections.map((selection) => {
     const provider = input.providerInstanceEntries.find(
       (entry) => entry.instanceId === selection.instanceId,
@@ -407,11 +401,6 @@ export function resolveMultipleModelTargets(input: {
       models: provider.models,
       modelOptions: selection.options,
       promptInjectionState: getComposerPromptInjectionState(messageText),
-      planModeEnabled,
-    });
-    const targetMode = resolveComposerInteractionMode({
-      provider: provider.snapshot,
-      interactionMode: input.interactionMode,
     });
     return {
       selection: createModelSelection(
@@ -424,11 +413,8 @@ export function resolveMultipleModelTargets(input: {
         model: selection.model,
         models: provider.models,
         effort: providerState.promptEffort,
-        text: targetMode.planFirst
-          ? buildPlanFirstPrompt(messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT)
-          : messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+        text: messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
       }),
-      interactionMode: targetMode.interactionMode,
     };
   });
 }

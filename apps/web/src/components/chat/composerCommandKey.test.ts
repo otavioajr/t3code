@@ -19,8 +19,6 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     }),
     sendShortcut: "enter",
     composerRichTextEnabled,
-    planModeUiEnabled: false,
-    toggleInteractionMode: () => {},
     routeKind: "draft",
     phase: "ready",
     canSteer: true,

@@ -118,7 +118,7 @@ function SubagentModelRow({
               model={active.model}
               modelOptions={active.options ?? []}
               allowPromptInjectedEffort={false}
-              planModeEnabled={settings.planModeEnabled || selectsPlanAgent(active.options)}
+              includePlanAgent={selectsPlanAgent(active.options)}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
               onModelOptionsChange={(options) =>
                 updateSettings({

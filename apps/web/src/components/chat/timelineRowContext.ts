@@ -14,7 +14,6 @@ import {
   type RunAttemptId,
   type ScopedThreadRef,
   type ServerProviderSkill,
-  type PlanId,
   type RunId,
   ThreadId,
   type TurnItemId,
@@ -76,8 +75,6 @@ export interface TimelineRowSharedState {
   onImageExpand: (preview: ExpandedImagePreview) => void;
   displayThreadKey?: string;
   onOpenToolDiff: ((target: ToolCallDiffTarget) => void) | undefined;
-  /** Opens a proposed plan in the right panel. */
-  onOpenPlan: ((planId: PlanId) => void) | undefined;
   /**
    * Draws a published HTML visual. Unset, the row loads it from the environment; the guest page
    * loads it through its own route.

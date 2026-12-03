@@ -163,9 +163,6 @@ export async function reopenClosedView(
     case "pull-request":
       panels.openPullRequest(ref, surface);
       break;
-    case "plan":
-      panels.openPlan(ref, surface.planId);
-      break;
     case "issue":
       panels.openIssue(ref, surface);
       break;

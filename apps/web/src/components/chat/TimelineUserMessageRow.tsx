@@ -16,11 +16,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
-import {
-  useEnvironment,
-  useEnvironmentMachines,
-  useEnvironmentProviders,
-} from "../../state/environments";
+import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -42,7 +38,6 @@ import {
   ArrowRightIcon,
   CalendarClockIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   DownloadIcon,
   EyeIcon,
   type LucideIcon,
@@ -54,12 +49,6 @@ import {
 } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
-import {
-  PLAN_FIRST_PROMPT_PREFIX,
-  parseAppComposedPlanMessage,
-  stripPlanFirstPrompt,
-  type AppComposedPlanMessage,
-} from "../../proposedPlan";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
@@ -519,68 +508,7 @@ function UserMessageProjectedStatus({ row }: { row: Extract<TimelineRow, { kind:
 }
 
 function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
-  const composed = parseAppComposedPlanMessage(row.message.text);
-  return composed !== null && composed.kind !== "plan-first" ? (
-    <PlanComposedUserRow text={row.message.text} composed={composed} />
-  ) : (
-    <UserTextMessageRow row={row} />
-  );
-}
-
-/** Build and Build with subagent send long app-written prompts; one line, with the text on click. */
-function PlanComposedUserRow({
-  text,
-  composed,
-}: {
-  text: string;
-  composed: Exclude<AppComposedPlanMessage, { kind: "plan-first" }>;
-}) {
   const ctx = use(TimelineRowCtx);
-  const gt = useGT();
-  const providersByEnvironment = useEnvironmentProviders();
-  const [open, setOpen] = useState(false);
-  const modelLabel =
-    composed.kind === "subagent" && composed.target
-      ? (providersByEnvironment
-          .get(ctx.activeThreadEnvironmentId)
-          ?.find((provider) => provider.instanceId === composed.target?.providerInstanceId)
-          ?.models.find((model) => model.slug === composed.target?.model)?.name ??
-        composed.target.model)
-      : null;
-  const label =
-    composed.kind === "subagent"
-      ? modelLabel
-        ? gt`Build with subagent · ${{ model: modelLabel }}`
-        : gt`Build with subagent`
-      : composed.planTitle
-        ? gt`Build plan · ${{ title: composed.planTitle }}`
-        : gt`Build plan`;
-  return (
-    <div className="group flex flex-col items-end gap-1">
-      <Button
-        variant="secondary"
-        size="sm"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <ChevronRightIcon
-          aria-hidden="true"
-          className={cn("size-3.5 transition-transform", open && "rotate-90")}
-        />
-        <span className="max-w-[60ch] truncate">{label}</span>
-      </Button>
-      {open ? (
-        <div className="max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground">
-          <pre className="whitespace-pre-wrap break-words font-sans text-sm">{text}</pre>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function UserTextMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
-  const ctx = use(TimelineRowCtx);
-  const [instructionOpen, setInstructionOpen] = useState(false);
   const gt = useGT();
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
@@ -615,11 +543,7 @@ function UserTextMessageRow({ row }: { row: Extract<TimelineRow, { kind: "messag
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
-  // A plan-first send carries the app's instruction; the bubble shows only what the user wrote.
-  const planFirstText = stripPlanFirstPrompt(row.message.text);
-  const sentPlanFirst = planFirstText !== row.message.text;
-  const displayMessage = sentPlanFirst ? { ...row.message, text: planFirstText } : row.message;
-  const userMessage = resolveUserMessagePresentation(displayMessage);
+  const userMessage = resolveUserMessagePresentation(row.message);
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";
   const [expanded, setExpanded] = useState(false);
@@ -633,7 +557,7 @@ function UserTextMessageRow({ row }: { row: Extract<TimelineRow, { kind: "messag
   const canOpenSender =
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
-  const resolvedContext = resolveUserMessageContext({ ...displayMessage, text: userMessage.text });
+  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -1061,24 +985,6 @@ function UserTextMessageRow({ row }: { row: Extract<TimelineRow, { kind: "messag
           intent={row.message.inputIntent}
           unread={row.projectedItem?.item.status === "pending"}
         />
-      ) : null}
-      {sentPlanFirst ? (
-        <div className="me-1 flex flex-col items-end gap-1">
-          <button
-            type="button"
-            aria-expanded={instructionOpen}
-            aria-label={gt`Show the plan-first instruction`}
-            className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => setInstructionOpen((value) => !value)}
-          >
-            <Badge variant="secondary">{gt({ context: "badge, noun" })`Plan`}</Badge>
-          </button>
-          {instructionOpen ? (
-            <p className="max-w-[80%] text-2xs text-muted-foreground">
-              {PLAN_FIRST_PROMPT_PREFIX.trim()}
-            </p>
-          ) : null}
-        </div>
       ) : null}
       {row.message.context?.consultAdvisor === true ? (
         <div className="me-1 flex justify-end">

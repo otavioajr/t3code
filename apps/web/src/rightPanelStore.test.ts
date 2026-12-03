@@ -1,5 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, PlanId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
@@ -8,6 +8,7 @@ import { reopenClosedView } from "./reopenClosedView";
 import {
   hostRightPanel,
   migratePersistedRightPanelState,
+  sanitizeHydratedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
   selectActiveRightPanel,
@@ -859,62 +860,45 @@ describe("rightPanelStore", () => {
     });
   });
 
-  it("keeps keyed plan surfaces through migration and drops the pre-v9 shape", () => {
-    const planId = PlanId.make("plan-1");
-    expect(
-      migratePersistedRightPanelState({
-        byThreadKey: {
-          "env-1:thread-A": {
-            isOpen: true,
-            activeSurfaceId: "plan:plan-1",
-            surfaces: [
-              { id: "plan", kind: "plan" },
-              { id: "plan:plan-1", kind: "plan", planId },
-              { id: "plan:other", kind: "plan", planId },
-            ],
-          },
+  it("drops a saved plan tab on a same-version load and activates a surviving tab", () => {
+    const saved = {
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "plan:plan-1",
+          surfaces: [
+            { id: "diff", kind: "diff" },
+            { id: "plan:plan-1", kind: "plan", planId: "plan-1" },
+          ],
         },
-      }).byThreadKey["env-1:thread-A"],
-    ).toEqual({
+        "env-1:thread-B": {
+          isOpen: true,
+          activeSurfaceId: "plan:plan-2",
+          surfaces: [{ id: "plan:plan-2", kind: "plan", planId: "plan-2" }],
+        },
+      },
+    };
+    const sanitized = sanitizeHydratedRightPanelState(saved) as ReturnType<
+      typeof migratePersistedRightPanelState
+    >;
+    expect(sanitized.byThreadKey["env-1:thread-A"]).toEqual({
       isOpen: true,
-      activeSurfaceId: "plan:plan-1",
-      surfaces: [{ id: "plan:plan-1", kind: "plan", planId }],
+      activeSurfaceId: "diff",
+      surfaces: [{ id: "diff", kind: "diff" }],
     });
-  });
+    expect(sanitized.byThreadKey["env-1:thread-B"]).toMatchObject({
+      isOpen: false,
+      surfaces: [],
+      activeSurfaceId: null,
+    });
 
-  it("opens a plan as one tab per plan id and closes it like any other tab", () => {
-    const store = useRightPanelStore.getState();
-    const first = PlanId.make("plan-1");
-    const second = PlanId.make("plan-2");
-    store.openPlan(refA, first);
-    store.openPlan(refA, second);
-    store.openPlan(refA, first);
-    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
-    expect(state.surfaces.map((surface) => surface.id)).toEqual(["plan:plan-1", "plan:plan-2"]);
-    expect(state.activeSurfaceId).toBe("plan:plan-1");
-    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("plan");
-
-    store.closeSurface(refA, "plan:plan-1");
-    const closed = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
-    expect(closed.surfaces.map((surface) => surface.id)).toEqual(["plan:plan-2"]);
-    expect(closed.activeSurfaceId).toBe("plan:plan-2");
-  });
-
-  it("lets a proactive plan open apply until the user makes a panel choice", () => {
-    const store = useRightPanelStore.getState();
-    const planId = PlanId.make("plan-1");
-    const revision = store.getUserActionRevision(refA);
-    expect(store.openProactive(refA, { id: "plan:plan-1", kind: "plan", planId }, revision)).toBe(
-      true,
-    );
-    store.close(refA);
-    expect(
-      store.openProactive(
-        refA,
-        { id: "plan:plan-2", kind: "plan", planId: PlanId.make("plan-2") },
-        revision,
-      ),
-    ).toBe(false);
+    const current = { byThreadKey: { "env-1:thread-A": saved.byThreadKey["env-1:thread-A"] } };
+    current.byThreadKey["env-1:thread-A"] = {
+      isOpen: true,
+      activeSurfaceId: "diff",
+      surfaces: [{ id: "diff", kind: "diff" }],
+    };
+    expect(sanitizeHydratedRightPanelState(current)).toBe(current);
   });
 
   it("persists inline preference without restoring an open popover", () => {
@@ -1687,8 +1671,8 @@ describe("rightPanelStore", () => {
       // Activating a tab of another group focuses that group.
       store.activateSurface(refA, "terminal:term-1");
       expect(layout().focusedGroupId).toBe("g2");
-      store.openPlan(refA, PlanId.make("plan-1"));
-      expect(groups()).toEqual([["diff,file:src/a.ts", "terminal:term-1,plan:plan-1"]]);
+      store.openTerminal(refA, "term-2");
+      expect(groups()).toEqual([["diff,file:src/a.ts", "terminal:term-1,terminal:term-2"]]);
     });
 
     it("scopes close-others, close-to-right and close-all to the tab's group", () => {

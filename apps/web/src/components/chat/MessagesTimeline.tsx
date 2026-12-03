@@ -24,7 +24,6 @@ import {
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
-  type PlanId,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -293,7 +292,6 @@ interface MessagesTimelineProps {
   /** Off where another region already speaks the thread's status, like a subagent's bar. */
   announceTurnStatus?: boolean;
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
-  onOpenPlan?: ((planId: PlanId) => void) | undefined;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,
@@ -419,7 +417,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   displayThreadKey,
   announceTurnStatus = true,
   onOpenToolDiff,
-  onOpenPlan,
   onOpenThread,
   renderHtmlRender,
   turnItemSource,
@@ -1111,7 +1108,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onFileDownload,
     openPullRequest,
     onOpenToolDiff,
-    onOpenPlan,
     onOpenThread,
     renderHtmlRender,
     turnItemSource,

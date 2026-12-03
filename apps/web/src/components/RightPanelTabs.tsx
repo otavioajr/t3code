@@ -54,7 +54,6 @@ import {
   FileDiff,
   Files,
   Globe2,
-  ListChecks,
   Maximize2,
   MessagesSquare,
   Minimize2,
@@ -166,8 +165,6 @@ export interface RightPanelTabsProps {
   /** Maps server-local session ids to desktop runtime ids; session ids cannot address desktop operations. */
   previewRuntimeTabId?: ((tabId: string) => string) | undefined;
   terminalLabelsById: ReadonlyMap<string, string>;
-  /** Plan titles by plan id for `plan` tabs; a tab without an entry reads "Plan". */
-  planTitlesById?: ReadonlyMap<string, string>;
   onActivate: (surface: RightPanelSurface) => void;
   onRenameSurface?: (surfaceId: string, title: string) => void;
   onCloseSurface: (surface: RightPanelSurface) => void;
@@ -657,7 +654,6 @@ function surfaceTitle(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
-  planTitlesById: ReadonlyMap<string, string> | undefined,
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
@@ -679,8 +675,6 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
-    case "plan":
-      return planTitlesById?.get(surface.planId) ?? resolve(msg("Plan"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -781,8 +775,6 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
-    case "plan":
-      return <ListChecks className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1826,7 +1818,6 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
                 focusedSurface,
                 props.previewSessions,
                 props.terminalLabelsById,
-                props.planTitlesById,
                 messages,
               ),
             }}`
@@ -1865,7 +1856,6 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
                     draggedSurface,
                     props.previewSessions,
                     props.terminalLabelsById,
-                    props.planTitlesById,
                     messages,
                   )}
                 </span>
@@ -1885,13 +1875,7 @@ function groupLabel(
 ): string {
   const active = entry.surfaces.find((surface) => surface.id === entry.activeSurfaceId);
   return active
-    ? surfaceTitle(
-        active,
-        props.previewSessions,
-        props.terminalLabelsById,
-        props.planTitlesById,
-        resolve,
-      )
+    ? surfaceTitle(active, props.previewSessions, props.terminalLabelsById, resolve)
     : resolve(msg({ context: "a right panel group with no tabs" })`Empty`);
 }
 
@@ -2167,7 +2151,6 @@ function RightPanelGroupView(props: {
                         surface,
                         panel.previewSessions,
                         panel.terminalLabelsById,
-                        panel.planTitlesById,
                         messages,
                       )}
                       audio={tabAudioState(

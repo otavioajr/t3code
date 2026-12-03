@@ -858,31 +858,6 @@ function AutoSettleDaysInput({
   );
 }
 
-export function LegacyFeaturesSection() {
-  const gt = useGT();
-  const setting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-
-  return (
-    <SettingsSection id="legacy-features" title={gt`Legacy`}>
-      <SettingsRow
-        {...setting("legacy-plan-mode")}
-        description={gt`Offer the OpenCode plan agent in model options. Plan mode itself is always available.`}
-        control={
-          <Switch
-            checked={settings.planModeEnabled}
-            onCheckedChange={(checked) => {
-              updateSettings({ planModeEnabled: Boolean(checked) });
-            }}
-            aria-label={gt`OpenCode plan agent (legacy)`}
-          />
-        }
-      />
-    </SettingsSection>
-  );
-}
-
 export function GeneralSettingsPanel() {
   const gt = useGT();
   const m = useMessages();
@@ -2282,9 +2257,7 @@ export function ThreadsSettingsPanel() {
                     model={textGenModel}
                     modelOptions={textGenModelOptions}
                     allowPromptInjectedEffort={false}
-                    planModeEnabled={
-                      settings.planModeEnabled || selectsPlanAgent(textGenModelOptions)
-                    }
+                    includePlanAgent={selectsPlanAgent(textGenModelOptions)}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                     onModelOptionsChange={(nextOptions) => {
                       updateSettings({

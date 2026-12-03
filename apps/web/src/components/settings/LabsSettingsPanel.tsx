@@ -23,7 +23,6 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { LegacyFeaturesSection } from "./SettingsPanels";
 import { useSearchableSetting } from "./settingsSearch";
 import {
   useScopedSettings,
@@ -50,7 +49,6 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
       </SettingsSection>
-      <LegacyFeaturesSection />
     </SettingsPageContainer>
   );
 }

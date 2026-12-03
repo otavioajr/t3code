@@ -93,8 +93,6 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         typeof surface.activeTerminalId === "string" &&
         (surface.title === undefined || typeof surface.title === "string")
       );
-    case "plan":
-      return typeof surface.planId === "string" && surface.id === `plan:${surface.planId}`;
     case "thread":
       return typeof surface.threadId === "string" && surface.id === `thread:${surface.threadId}`;
     case "linked-thread":

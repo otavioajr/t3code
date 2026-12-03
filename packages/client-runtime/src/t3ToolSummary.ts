@@ -2203,26 +2203,6 @@ export function summarizeT3ToolCalls(
       }
       break;
     }
-    case "create-plan": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg`${plural(
-              { count },
-              { one: part`Created ${{ count }} plan`, other: part`Created ${{ count }} plans` },
-            )}`,
-          )
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Tried to create ${{ count }} plan`,
-                other: part`Tried to create ${{ count }} plans`,
-              },
-            )}`,
-          );
-      break;
-    }
     case "read-pr": {
       const count = selected.length;
       label = done

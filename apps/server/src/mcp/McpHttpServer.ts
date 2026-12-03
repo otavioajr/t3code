@@ -119,8 +119,6 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import * as AdvisorHandlers from "./toolkits/advisor/handlers.ts";
 import { AdvisorToolkit } from "./toolkits/advisor/tools.ts";
-import * as PlanHandlers from "./toolkits/plan/handlers.ts";
-import { PlanToolkit } from "./toolkits/plan/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -1528,8 +1526,6 @@ export const layerHtmlToolkit = Layer.mergeAll(
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
 ).pipe(Layer.provide(HtmlRender.layer));
 
-const layerPlanToolkit = toolkitRegistration(PlanToolkit, PlanHandlers.layer);
-
 const layerAdvisorToolkit = toolkitRegistration(AdvisorToolkit, AdvisorHandlers.layer);
 
 const layerPreviewStandardToolkitRegistration = toolkitRegistration(
@@ -1662,7 +1658,6 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
-  layerPlanToolkit,
   layerAdvisorToolkit,
   layerMessageToolkit,
 );

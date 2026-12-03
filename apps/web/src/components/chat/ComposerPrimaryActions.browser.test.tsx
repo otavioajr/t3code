@@ -32,9 +32,6 @@ function setup() {
     onInterrupt: vi.fn(),
     onResume: vi.fn(),
     onSubmitMessage: vi.fn(),
-    showPlanFollowUpPrompt: false,
-    promptHasText: false,
-    onImplementPlanInNewThread: vi.fn(),
   } satisfies ComponentProps<typeof ComposerPrimaryActions>;
 }
 

@@ -1083,12 +1083,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Third-party notices")],
   },
   {
-    id: "legacy-plan-mode",
-    title: msg("OpenCode plan agent (legacy)"),
-    to: "/settings/labs",
-    searchTerms: [msg("build plan composer old opencode agent")],
-  },
-  {
     id: "keybindings",
     title: msg("Keybindings"),
     to: "/settings/keybindings",
