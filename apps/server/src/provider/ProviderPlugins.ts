@@ -4,6 +4,7 @@
 import {
   ClaudeSettings,
   CodexSettings,
+  makeBinaryPathSetting,
   ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderPlugin,
@@ -17,7 +18,6 @@ import {
   type ProviderPluginSetEnabledInput,
   type ProviderPluginsSnapshot,
 } from "@t3tools/contracts";
-import { GrokSettings } from "@t3tools/provider-grok/settings";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
@@ -44,6 +44,8 @@ const GROK_DRIVER_KIND = ProviderDriverKind.make("grok");
 
 const decodeClaudeSettings = Schema.decodeUnknownEffect(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
+// Upstream retired the `grok` driver and its settings package; plugins only need its binary path.
+const GrokSettings = Schema.Struct({ binaryPath: makeBinaryPathSetting("grok") });
 const decodeGrokSettings = Schema.decodeUnknownEffect(GrokSettings);
 
 /** One install. Claude lists a plugin once per scope it is installed in; Codex has no scopes. */
