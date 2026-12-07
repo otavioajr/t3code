@@ -1,6 +1,6 @@
 name: Build desktop (personal)
 
-# Windows installers (macOS is built locally) for personal installs of this fork, published as
+# macOS and Windows installers for personal installs of this fork, published as
 # a GitHub release that installed apps update from. Every push to daily builds
 # one; it can also run by hand from the Actions tab. Builds carry no T3 Connect config. The Windows installer embeds
 # the Linux CLI archive as its WSL runtime, the same way release-desktop.yml does.
@@ -151,9 +151,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GitHub macOS runners never start for this fork, so macOS is built
-        # locally and uploaded to this release with `gh release upload`.
         include:
+          - label: macOS arm64
+            runner: macos-15
+            platform: mac
+            target: dmg
+            arch: arm64
+            rust_target: aarch64-apple-darwin
           - label: Windows x64
             runner: windows-latest
             platform: win
@@ -315,5 +319,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$SHA" \
             --title "T3 Code ${VERSION}" \
-            --notes "Personal build of ${BUILD_REF} at ${SHA}. macOS assets are uploaded separately." \
+            --notes "Personal build of ${BUILD_REF} at ${SHA}." \
             --latest
