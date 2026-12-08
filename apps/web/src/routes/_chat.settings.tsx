@@ -136,12 +136,6 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
   return children;
 }
 
-/** Machine state (providers, plugins): the page shows the environment the scope selector picks. */
-const SINGLE_ENVIRONMENT_PATHS: ReadonlySet<string> = new Set([
-  "/settings/providers",
-  "/settings/plugins",
-]);
-
 function SettingsContentLayout() {
   const gt = useGT();
   const contentArea = workspaceAreaProps("settings", 1, gt`Settings content`);
@@ -149,7 +143,10 @@ function SettingsContentLayout() {
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
   const contentScopeKey =
-    pathname === "/settings/diagnostics" || SINGLE_ENVIRONMENT_PATHS.has(pathname)
+    pathname === "/settings/diagnostics" ||
+    pathname === "/settings/providers" ||
+    pathname === "/settings/plugins" ||
+    pathname === "/settings/tools"
       ? environment?.environmentId
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
@@ -189,7 +186,12 @@ function SettingsRouteLayout() {
   return (
     <SettingsScopeProvider
       search={rawSearch}
-      singleEnvironment={SINGLE_ENVIRONMENT_PATHS.has(pathname)}
+      singleEnvironment={
+        pathname === "/settings/providers" ||
+        pathname === "/settings/plugins" ||
+        pathname === "/settings/secrets" ||
+        pathname === "/settings/tools"
+      }
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {
         // Send every axis so retain middleware recognizes "all" as an explicit target.

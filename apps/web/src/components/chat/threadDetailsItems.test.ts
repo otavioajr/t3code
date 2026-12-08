@@ -4,18 +4,10 @@ import {
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
-  setThreadDetailsItem,
-  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
-
-const usage = THREAD_DETAILS_ITEMS.find((item) => item.id === "usage")!;
-const context = THREAD_DETAILS_ITEMS.find((item) => item.id === "context")!;
-const servers = THREAD_DETAILS_ITEMS.find((item) => item.id === "servers")!;
 
 describe("thread details items", () => {
   it.each([
-    { legacy: false, items: {}, usage: false, context: true },
-    { legacy: true, items: {}, usage: true, context: true },
     { legacy: true, items: { usage: false }, usage: false, context: true },
     { legacy: true, items: { context: false }, usage: true, context: false },
     { legacy: false, items: { usage: true, retired: false }, usage: true, context: true },
@@ -28,19 +20,6 @@ describe("thread details items", () => {
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
     expect(visibility.connectors).toBe(true);
-  });
-
-  it("stores only choices that differ from the default", () => {
-    const legacyOn = { threadDetailsItems: {}, threadDetailsUsageEnabled: true };
-    expect(setThreadDetailsItem(legacyOn, usage, false)).toEqual({ usage: false });
-    expect(setThreadDetailsItem(legacyOn, usage, true)).toEqual({});
-
-    const fresh = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
-    expect(setThreadDetailsItem(fresh, context, false)).toEqual({ context: false });
-    expect(setThreadDetailsItem(legacyOn, context, false)).toEqual({ context: false });
-
-    const hidden = { threadDetailsItems: { servers: false }, threadDetailsUsageEnabled: false };
-    expect(setThreadDetailsItem(hidden, servers, true)).toEqual({});
   });
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {

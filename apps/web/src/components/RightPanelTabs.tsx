@@ -1,5 +1,10 @@
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { msg, T, useGT, useMessages } from "gt-react";
+import {
+  preloadPullRequestDetailPanel,
+  preloadRightPanelSurface,
+  preloadThreadPullRequestsPanel,
+} from "./chat/rightPanelSurfacePreload";
 import { m, type MessageResolver } from "../i18n/messages";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -83,7 +88,7 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
-import type { RightPanelSurface } from "~/rightPanelStore";
+import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
 import type { RightPanelDropTarget, RightPanelLayout } from "~/rightPanelLayoutModel";
 import { setBrowserSurfacesSuppressed } from "~/browser/browserSurfaceSuppression";
 import { cn } from "~/lib/utils";
@@ -166,6 +171,7 @@ export interface RightPanelTabsProps {
   previewRuntimeTabId?: ((tabId: string) => string) | undefined;
   terminalLabelsById: ReadonlyMap<string, string>;
   onActivate: (surface: RightPanelSurface) => void;
+  onKeepFile?: (relativePath: string) => void;
   onRenameSurface?: (surfaceId: string, title: string) => void;
   onCloseSurface: (surface: RightPanelSurface) => void;
   /** Moves a subagent, side chat or linked thread tab to the main screen. */
@@ -277,6 +283,7 @@ type TabContextMenuAction =
   | "move-to-group"
   | `move-to-group:${string}`
   | "open-in-main-view"
+  | "keep-open"
   | "rename"
   | "copy-path"
   | "duplicate"
@@ -346,7 +353,7 @@ export function surfaceShortcutActionForKey<
 }
 
 /** Skip contenteditable=false islands to find their editable host, matching the composer typing guard. */
-export function surfaceShortcutTargetsTypingContext(
+function surfaceShortcutTargetsTypingContext(
   target: { closest(selectors: string): unknown } | null,
 ): boolean {
   return (
@@ -368,12 +375,15 @@ function SurfaceMenuItem(props: {
   available: boolean;
   disabledReason?: string;
   shortcut: string;
+  onPreload?: () => void;
   onClick: () => void;
   children: ReactNode;
 }) {
   const item = (
     <MenuItem
       className={!props.available ? "data-disabled:pointer-events-auto" : undefined}
+      onPointerEnter={props.available ? props.onPreload : undefined}
+      onFocus={props.available ? props.onPreload : undefined}
       onClick={props.onClick}
       disabled={!props.available}
       aria-keyshortcuts={props.shortcut}
@@ -452,6 +462,7 @@ function RightPanelEmptyState(props: {
       shortcut: "P",
       available: props.pullRequestAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.pullRequest),
+      onPreload: preloadPullRequestDetailPanel,
       onClick: props.onAddPullRequest,
     },
     {
@@ -460,6 +471,7 @@ function RightPanelEmptyState(props: {
       shortcut: "L",
       available: props.pullRequestsAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.pullRequests),
+      onPreload: preloadThreadPullRequestsPanel,
       onClick: props.onAddPullRequests,
     },
     {
@@ -582,6 +594,8 @@ function RightPanelEmptyState(props: {
               >
                 <button
                   type="button"
+                  onPointerEnter={"onPreload" in action ? action.onPreload : undefined}
+                  onFocus={"onPreload" in action ? action.onPreload : undefined}
                   onClick={action.onClick}
                   className={cn(
                     "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
@@ -835,7 +849,7 @@ function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId:
   );
 }
 
-export function resolvePullRequestTabLink(
+function resolvePullRequestTabLink(
   threads: readonly Pick<EnvironmentThreadShell, "environmentId" | "pullRequests">[],
   environmentId: EnvironmentId | null,
   host: string | null,
@@ -1040,6 +1054,7 @@ export function rightPanelMinimizeBlockedReason(
 }
 
 interface RightPanelTabHandlers {
+  onKeepFile: (relativePath: string) => void;
   onActivate: (surface: RightPanelSurface) => void;
   onClose: (surface: RightPanelSurface) => void;
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
@@ -1081,6 +1096,7 @@ function RightPanelTab(
     audio,
     audioRuntimeTabId,
     onActivate,
+    onKeepFile,
     onClose,
     onAuxClick,
     onContextMenu,
@@ -1174,6 +1190,7 @@ function RightPanelTab(
               <button
                 type="button"
                 onDoubleClick={() => {
+                  if (isPreviewFileSurface(surface)) onKeepFile(surface.relativePath);
                   if ((surface.kind === "device" || surface.kind === "terminal") && props.canRename)
                     onStartRename(surface.id);
                 }}
@@ -1183,9 +1200,15 @@ function RightPanelTab(
                     ? undefined
                     : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]) }}`
                 }
+                onPointerEnter={
+                  props.active ? undefined : () => preloadRightPanelSurface(surface.kind)
+                }
+                onFocus={props.active ? undefined : () => preloadRightPanelSurface(surface.kind)}
                 onClick={() => onActivate(surface)}
               >
-                <span className="truncate">{title}</span>
+                <span className={cn("truncate", isPreviewFileSurface(surface) && "italic")}>
+                  {title}
+                </span>
               </button>
             }
           />
@@ -1302,7 +1325,8 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
     if (!chatPaneOwnsTarget(chatPane, event.target)) return;
     if (
       resolveShortcutCommand(event, props.keybindings, {
-        context: { ...props.getShortcutContext(), rightPanelOpen: true },
+        matchCommand: (candidate) => candidate === "rightPanel.new",
+        readContext: () => ({ ...props.getShortcutContext(), rightPanelOpen: true }),
       }) !== "rightPanel.new"
     )
       return;
@@ -1348,6 +1372,9 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
     const items: ContextMenuItem<TabContextMenuAction>[] = [];
     if ((surface.kind === "thread" || surface.kind === "linked-thread") && props.onOpenInMainView) {
       items.push({ id: "open-in-main-view", label: gt`Open in main view` });
+    }
+    if (isPreviewFileSurface(surface) && props.onKeepFile) {
+      items.push({ id: "keep-open", label: gt`Keep open` });
     }
     if ((surface.kind === "device" || surface.kind === "terminal") && props.onRenameSurface)
       items.push({ id: "rename", label: gt`Rename` });
@@ -1438,6 +1465,11 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
           props.onOpenInMainView?.(surface);
         }
         break;
+      case "keep-open":
+        if (isPreviewFileSurface(surface)) {
+          props.onKeepFile?.(surface.relativePath);
+        }
+        break;
       case "rename":
         setRenamingSurface(surface.id);
         break;
@@ -1492,6 +1524,9 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
     props.onCloseSurface(surface);
   };
   const tabHandlers: RightPanelTabHandlers = {
+    onKeepFile: useStableCallback((relativePath: string) => {
+      props.onKeepFile?.(relativePath);
+    }),
     onActivate: useStableCallback(props.onActivate),
     onClose: useStableCallback(props.onCloseSurface),
     onAuxClick: useStableCallback(handleTabAuxClick),
@@ -2319,6 +2354,7 @@ function AddSurfaceMenu(props: {
       shortcut: "P",
       available: panel.pullRequestAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequest),
+      onPreload: preloadPullRequestDetailPanel,
       onClick: panel.onAddPullRequest,
     },
     {
@@ -2327,6 +2363,7 @@ function AddSurfaceMenu(props: {
       shortcut: "L",
       available: panel.pullRequestsAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.pullRequests),
+      onPreload: preloadThreadPullRequestsPanel,
       onClick: panel.onAddPullRequests,
     },
     {
@@ -2423,6 +2460,7 @@ function AddSurfaceMenu(props: {
               available={action.available}
               disabledReason={action.disabledReason}
               shortcut={action.shortcut}
+              {...("onPreload" in action ? { onPreload: action.onPreload } : {})}
               onClick={action.onClick}
             >
               <Icon />
