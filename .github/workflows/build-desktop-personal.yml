@@ -153,7 +153,7 @@ jobs:
       matrix:
         include:
           - label: macOS arm64
-            runner: macos-26
+            runner: macos-15
             platform: mac
             target: dmg
             arch: arm64
@@ -219,6 +219,20 @@ jobs:
         with:
           name: cli-linux-x64
           path: wsl-runtime
+
+      # The Apple Speech helper needs Xcode 26; macos-15 images ship it but not as default.
+      - name: Select Xcode 26
+        if: matrix.platform == 'mac'
+        run: |
+          set -euo pipefail
+          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$xcode" ]; then
+            echo "::error::Xcode 26 is not installed on this runner" >&2
+            ls -d /Applications/Xcode*.app >&2 || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
 
       # electron-builder signs only with an identity trusted for code signing,
       # so the self-signed certificate is trusted system-wide on the runner.
