@@ -1,6 +1,6 @@
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import {
   CommandId,
   type ModelSelection,
@@ -41,10 +41,10 @@ export type SideChatMessage = Pick<
 type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string };
 
 /**
- * Starts side chats from `threadRef`, or none when it is null. `open` forks the thread's latest
- * stable point and sends `message` with `readSettings()` (side chat model, else the parent's);
- * `openDraft` leaves `draft` unsent instead. Both resolve false when the side chat did not start
- * or another one is still starting.
+ * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
+ * sends `message` with `readSettings()` and shows the tab; it resolves false when the side chat did
+ * not start. `openDraft` leaves `draft` unsent in the side chat's composer instead, and returns false
+ * at once when another side chat is still starting, so the caller can keep what it would have sent.
  */
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -54,6 +54,7 @@ export function useSideChat(input: {
   };
   readonly onError: (message: string) => void;
 }) {
+  const m = useMessages();
   const pendingRef = useRef(false);
   const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
@@ -182,6 +183,10 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
-    openDraft: useStableCallback((draft: string) => begin({ draft })),
+    openDraft: useStableCallback((draft: string) => {
+      if (!input.threadRef || pendingRef.current) return false;
+      void begin({ draft });
+      return true;
+    }),
   };
 }

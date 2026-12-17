@@ -128,7 +128,7 @@ export async function reopenClosedView(
           panels.splitTerminal(ref, surface.id, terminalId, surface.splitDirection);
       }
       panels.activateTerminal(ref, surface.id, surface.activeTerminalId);
-      if (surface.title) panels.renameSurface(ref, surface.id, surface.title);
+      if (surface.title) panels.renameSurface(ref, surface.id, surface.title, surface.title);
       break;
     case "preview":
       if (surface.resourceId !== null) return false;
@@ -157,7 +157,7 @@ export async function reopenClosedView(
     case "device":
       if (surface.target) {
         panels.openDevice(ref, surface.target);
-        if (surface.title) panels.renameSurface(ref, surface.id, surface.title);
+        if (surface.title) panels.renameSurface(ref, surface.id, surface.title, surface.title);
       } else panels.open(ref, "device");
       break;
     case "pull-request":

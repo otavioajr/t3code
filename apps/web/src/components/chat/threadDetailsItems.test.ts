@@ -4,13 +4,27 @@ import {
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
+  setThreadDetailsItem,
+  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
   it.each([
-    { legacy: true, items: { usage: false }, usage: false, context: true },
-    { legacy: true, items: { context: false }, usage: true, context: false },
-    { legacy: false, items: { usage: true, retired: false }, usage: true, context: true },
+    {
+      legacy: true,
+      items: { usage: false },
+      usage: false,
+      context: true,
+      repositories: true,
+    },
+    { legacy: true, items: { context: false }, usage: true, context: false, repositories: true },
+    {
+      legacy: false,
+      items: { usage: true, retired: false, gitActions: false },
+      usage: true,
+      context: true,
+      repositories: false,
+    },
   ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
     const visibility = resolveThreadDetailsVisibility({
       threadDetailsItems: row.items,
@@ -20,7 +34,26 @@ describe("thread details items", () => {
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
     expect(visibility.connectors).toBe(true);
+    expect(visibility.gitActions).toBe(false);
+    expect(visibility.branch).toBe(true);
+    expect(visibility.changes).toBe(true);
+    expect(visibility.repositories).toBe(row.repositories);
   });
+
+  it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
+    "keeps Repositories where it was when Git actions changes: %o",
+    (items) => {
+      const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
+      const before = resolveThreadDetailsVisibility(settings);
+      const gitActions = THREAD_DETAILS_ITEMS.find((item) => item.id === "gitActions")!;
+      const after = resolveThreadDetailsVisibility({
+        ...settings,
+        threadDetailsItems: setThreadDetailsItem(settings, gitActions, !before.gitActions),
+      });
+      expect(after.gitActions).toBe(!before.gitActions);
+      expect(after.repositories).toBe(before.repositories);
+    },
+  );
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
     expect(
@@ -34,6 +67,7 @@ describe("thread details items", () => {
       "context",
       "machineLoad",
       "environment",
+      "workspace",
       "openIn",
       "scripts",
       "branch",
@@ -55,8 +89,8 @@ describe("thread details items", () => {
         "tasks",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 2)).toEqual([
-      "openIn",
+    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
+      "workspace",
       "environment",
     ]);
   });

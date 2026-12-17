@@ -6,9 +6,9 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 /** One request the plugins page can send for a row or the add input. */
 export type PluginAction =
@@ -108,7 +108,7 @@ export interface PluginsFailureView {
 export function describePluginsFailure(
   context: PluginsFailureContext,
   error: unknown,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): PluginsFailureView {
   const heading = resolve(FAILURE_HEADINGS[context]);
   const accessHeading = resolve(ACCESS_HEADING);
@@ -196,7 +196,7 @@ export function describePluginsReadiness(
     ServerProvider,
     "driver" | "enabled" | "installed" | "status" | "auth" | "message"
   >,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): PluginsReadinessView | null {
   const label = pluginsProviderLabel(instance.driver);
   if (!instance.enabled) {
@@ -289,7 +289,7 @@ export function groupPluginsByMarketplace(
   return [...added, ...leftovers];
 }
 
-export function pluginCountLabel(count: number, resolve: MessageResolver = m): string {
+export function pluginCountLabel(count: number, resolve: MessageResolver = mSource): string {
   return resolve(
     msg`${plural({ count }, { one: part`${{ count }} plugin`, other: part`${{ count }} plugins` })}`,
   );

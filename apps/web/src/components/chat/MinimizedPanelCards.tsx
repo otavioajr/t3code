@@ -4,7 +4,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { PanelRightIcon, XIcon } from "lucide-react";
 
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
@@ -36,7 +36,7 @@ import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { observedTerminalOutputAtom } from "~/state/terminalSessions";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { DeviceStreamView } from "../device/DeviceStreamView";
 import { previewBridge } from "../preview/previewBridge";
 import SideThreadPane from "./SideThreadPane";
@@ -49,7 +49,7 @@ const TERMINAL_TAIL_LINES = 40;
 const ANSI_SEQUENCE =
   /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
 
-function cardTitle(surface: RightPanelSurface, resolve: MessageResolver = m): string {
+function cardTitle(surface: RightPanelSurface, resolve: MessageResolver = mSource): string {
   switch (surface.kind) {
     case "preview":
       return resolve(msg("Browser"));
@@ -75,6 +75,8 @@ function cardTitle(surface: RightPanelSurface, resolve: MessageResolver = m): st
       return resolve(msg("Files"));
     case "file":
       return surface.relativePath.split("/").at(-1) ?? surface.relativePath;
+    case "subagents":
+      return resolve(msg("Subagents"));
   }
 }
 

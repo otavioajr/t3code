@@ -11,7 +11,7 @@ import {
   resolveSubagentMetadata,
   subagentDetailPreview,
 } from "@t3tools/client-runtime/state/subagent-display";
-import { readSelectedEffortValue } from "@t3tools/client-runtime/state/thread-execution";
+import { formatSelectedEffort } from "@t3tools/client-runtime/state/thread-execution";
 import {
   getModelSelectionBooleanOptionValue,
   resolveSelectableModel,
@@ -91,7 +91,7 @@ export function SubagentTooltipContent(props: {
     ...matchingSelection,
     ...(savedOptions ? { options: savedOptions } : {}),
   };
-  const reasoning = readSelectedEffortValue(
+  const reasoning = formatSelectedEffort(
     normalizedSelection,
     providerModel?.capabilities?.optionDescriptors,
   );

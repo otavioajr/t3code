@@ -6,14 +6,14 @@ import {
   type BrowserInstalledExtension,
   type BrowserInstalledExtensionsInput,
 } from "@t3tools/contracts";
-import { msg, T, useGT } from "gt-react";
+import { getMessages, msg, T, useGT } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { readLocalApi } from "~/localApi";
 
-import { m } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -40,13 +40,13 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-const extensionFailureMessage = (cause: unknown): string => {
+const extensionFailureMessage = (cause: unknown, resolve: MessageResolver): string => {
   const message = String((cause as { message?: unknown } | undefined)?.message ?? "");
   const reason = BrowserExtensionFailureReason.literals.find((candidate) =>
     message.includes(`failed: ${candidate}.`),
   );
   return reason === undefined
-    ? m(msg("Something went wrong."))
+    ? resolve(msg("Something went wrong."))
     : BROWSER_EXTENSION_FAILURE_COPY[reason];
 };
 
@@ -85,11 +85,12 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
 
   const change = async (action: () => Promise<ReadonlyArray<BrowserExtension>>) => {
     setBusy(true);
-    await action().then(setExtensions, (cause: unknown) => {
+    await action().then(setExtensions, async (cause: unknown) => {
+      const resolve = await getMessages();
       toastManager.add({
         type: "error",
-        title: m(msg("Could not update extensions")),
-        description: extensionFailureMessage(cause),
+        title: resolve(msg("Could not update extensions")),
+        description: extensionFailureMessage(cause, resolve),
       });
     });
     setBusy(false);
@@ -112,10 +113,11 @@ export function BrowserExtensionsSetting({ disabled }: { readonly disabled: bool
       setPicker({ label, input, extensions: installed });
     } catch (cause) {
       setPicker(null);
+      const resolve = await getMessages();
       toastManager.add({
         type: "error",
-        title: m(msg("Could not read installed extensions")),
-        description: extensionFailureMessage(cause),
+        title: resolve(msg("Could not read installed extensions")),
+        description: extensionFailureMessage(cause, resolve),
       });
     }
   };
