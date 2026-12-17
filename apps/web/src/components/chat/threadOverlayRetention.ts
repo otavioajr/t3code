@@ -32,14 +32,9 @@ export function dismissChatOverlays(threadKey: string) {
 }
 
 /**
- * Drops every overlay opened for a thread that is not on screen: `threadKey` is the main
- * window's thread, and a thread in its own window stays on screen whatever the route does.
+ * Drops every overlay opened for a thread that is not on screen: the main window's route and
+ * split panes, plus any thread in its own window, which stays on screen whatever the route does.
  */
-export function retainThreadOverlaysForThread(threadKey: string | null): void {
-  retainThreadOverlaysForThreads(new Set(threadKey === null ? [] : [threadKey]));
-}
-
-/** Like `retainThreadOverlaysForThread`, for every thread a chat view shows (route or split pane). */
 export function retainThreadOverlaysForThreads(shownThreadKeys: ReadonlySet<string>): void {
   const shown = (candidate: string) => {
     if (shownThreadKeys.has(candidate)) return true;
