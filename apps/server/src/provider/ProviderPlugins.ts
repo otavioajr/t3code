@@ -23,6 +23,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -218,6 +219,8 @@ const NON_INTERACTIVE_ENVIRONMENT = {
 
 // A marketplace add clones a repository, so it gets the same budget as a repository clone.
 const PLUGIN_COMMAND_TIMEOUT_MS = 120_000;
+// A cold `codex plugin list` measured 117s fetching OpenAI's remote catalog.
+const CODEX_LIST_TIMEOUT_MS = 300_000;
 
 const MAX_DETAIL_LENGTH = 300;
 
@@ -472,10 +475,70 @@ interface PluginBackend {
   ) => Effect.Effect<void, ProviderPluginsError>;
 }
 
+interface PluginListCache {
+  /** Advances on every change, so a list that began before it cannot replace its snapshot. */
+  generation: number;
+  snapshot?: ProviderPluginsSnapshot;
+  inFlight?: {
+    readonly generation: number;
+    readonly result: Deferred.Deferred<ProviderPluginsSnapshot, ProviderPluginsError>;
+  };
+}
+
+/** Server-lifetime state every client connection shares: one CLI config dir per instance. */
+export const makeProviderPluginsShared = Effect.gen(function* () {
+  return {
+    writeLock: yield* Semaphore.make(1),
+    lists: new Map<ProviderInstanceId, PluginListCache>(),
+    /** Slow CLI reads in flight, keyed by what they read, so instances sharing a home join one. */
+    reads: new Map<
+      string,
+      Deferred.Deferred<
+        { readonly installed: ReadonlyArray<CodexPluginEntry> },
+        ProviderPluginsError
+      >
+    >(),
+    /** Advances on every change, so a read that began before it is never joined after it. */
+    epoch: 0,
+  };
+});
+export type ProviderPluginsShared = Effect.Success<typeof makeProviderPluginsShared>;
+
 export const makeProviderPlugins = Effect.fn("makeProviderPlugins")(function* (
-  // Server-lifetime: every client connection shares the one CLI config dir, so the lock must too.
-  writeLock: Semaphore.Semaphore,
+  shared: ProviderPluginsShared,
 ) {
+  const { writeLock, lists, reads } = shared;
+
+  /** Join the read already running under `key`, or start it detached so no caller cancels it. */
+  const joinSharedRead = (
+    key: string,
+    read: Effect.Effect<
+      { readonly installed: ReadonlyArray<CodexPluginEntry> },
+      ProviderPluginsError
+    >,
+  ) =>
+    Effect.uninterruptible(
+      Effect.suspend(() => {
+        const running = reads.get(key);
+        if (running !== undefined) return Effect.succeed(running);
+        const result = Deferred.makeUnsafe<
+          { readonly installed: ReadonlyArray<CodexPluginEntry> },
+          ProviderPluginsError
+        >();
+        reads.set(key, result);
+        return read.pipe(
+          Deferred.into(result),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (reads.get(key) === result) reads.delete(key);
+            }),
+          ),
+          Effect.interruptible,
+          Effect.forkDetach,
+          Effect.as(result),
+        );
+      }),
+    ).pipe(Effect.flatMap(Deferred.await));
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -535,6 +598,7 @@ export const makeProviderPlugins = Effect.fn("makeProviderPlugins")(function* (
       args: ReadonlyArray<string>,
       directory?: string | undefined,
       subcommand: ReadonlyArray<string> = ["plugin"],
+      timeoutMs: number = PLUGIN_COMMAND_TIMEOUT_MS,
     ) =>
       Effect.gen(function* () {
         const { instanceId, operation, label, binaryPath, environment } = input;
@@ -559,7 +623,7 @@ export const makeProviderPlugins = Effect.fn("makeProviderPlugins")(function* (
             ),
           ),
           Effect.timeoutOrElse({
-            duration: PLUGIN_COMMAND_TIMEOUT_MS,
+            duration: timeoutMs,
             orElse: () =>
               Effect.fail(
                 fail(
@@ -692,26 +756,59 @@ export const makeProviderPlugins = Effect.fn("makeProviderPlugins")(function* (
     const run = makeRunner({ instanceId, operation, label: "Codex", binaryPath, environment });
     const invalidOutput = (cause: unknown) =>
       fail(instanceId, operation, "command_failed", invalidOutputDetail("Codex"), cause);
+    const readPlugins = (args: ReadonlyArray<string>) =>
+      run(["list", "--json", ...args], undefined, ["plugin"], CODEX_LIST_TIMEOUT_MS).pipe(
+        Effect.flatMap((output) => decodeCodexPlugins(output).pipe(Effect.mapError(invalidOutput))),
+      );
+    const listMarketplaces = run(["marketplace", "list", "--json"]).pipe(
+      Effect.flatMap((output) =>
+        decodeCodexMarketplaces(output).pipe(Effect.mapError(invalidOutput)),
+      ),
+      Effect.map(({ marketplaces }) =>
+        marketplaces.map((marketplace) => {
+          const source = marketplace.marketplaceSource?.source;
+          return { name: marketplace.name, ...(source ? { source } : {}) };
+        }),
+      ),
+    );
+    // A cold `list` downloads OpenAI's whole remote catalog (minutes), so instances that
+    // share a CODEX_HOME join one read. A change bumps the epoch so later reads start fresh.
+    const installedKey = () =>
+      JSON.stringify([shared.epoch, binaryPath, sharedHomePath, entry?.environment ?? null]);
+    // `--available` without a marketplace prints that catalog too (~10MB, past the output cap),
+    // so only the marketplaces the user added are read, without the remote catalog.
+    const readAddedAvailable = listMarketplaces.pipe(
+      Effect.flatMap((marketplaces) =>
+        Effect.forEach(
+          marketplaces.filter((marketplace) => !isCodexBuiltInMarketplace(marketplace.name)),
+          (marketplace) =>
+            readPlugins([
+              "--available",
+              "--marketplace",
+              marketplace.name,
+              "--disable",
+              "remote_plugin",
+            ]).pipe(Effect.map((plugins) => plugins.available)),
+          { concurrency: 4 },
+        ),
+      ),
+      Effect.map((lists) => lists.flat()),
+    );
 
     return {
       isBuiltInMarketplace: isCodexBuiltInMarketplace,
-      listMarketplaces: run(["marketplace", "list", "--json"]).pipe(
-        Effect.flatMap((output) =>
-          decodeCodexMarketplaces(output).pipe(Effect.mapError(invalidOutput)),
-        ),
-        Effect.map(({ marketplaces }) =>
-          marketplaces.map((marketplace) => {
-            const source = marketplace.marketplaceSource?.source;
-            return { name: marketplace.name, ...(source ? { source } : {}) };
-          }),
-        ),
-      ),
+      listMarketplaces,
       readState: (withAvailable) =>
-        run(["list", "--json", ...(withAvailable ? ["--available"] : [])]).pipe(
-          Effect.flatMap((output) =>
-            decodeCodexPlugins(output).pipe(Effect.mapError(invalidOutput)),
+        Effect.all(
+          [
+            joinSharedRead(installedKey(), readPlugins([])),
+            withAvailable ? readAddedAvailable : Effect.succeed([]),
+          ],
+          { concurrency: 2 },
+        ).pipe(
+          Effect.map(([plugins, available]) =>
+            fromCodexPlugins({ installed: plugins.installed, available }),
           ),
-          Effect.map(fromCodexPlugins),
         ),
       describe: (install) => {
         const at = install.id.lastIndexOf("@");
@@ -905,9 +1002,72 @@ export const makeProviderPlugins = Effect.fn("makeProviderPlugins")(function* (
     });
   });
 
+  const cacheFor = (instanceId: ProviderInstanceId) => {
+    const existing = lists.get(instanceId);
+    if (existing !== undefined) return existing;
+    const created: PluginListCache = { generation: 0 };
+    lists.set(instanceId, created);
+    return created;
+  };
+
+  /**
+   * One live list per instance at a time, shared by every caller. It runs detached so a
+   * closed panel cannot cancel it, and a list that a change overtook answers with the
+   * change's snapshot instead of its own older one.
+   */
+  const loadShared = (
+    instanceId: ProviderInstanceId,
+    backend: PluginBackend,
+  ): Effect.Effect<ProviderPluginsSnapshot, ProviderPluginsError> =>
+    // Publishing the read and starting it are one step, so no caller can join a read that never runs.
+    Effect.uninterruptible(
+      Effect.suspend(() => {
+        const cache = cacheFor(instanceId);
+        if (cache.inFlight !== undefined && cache.inFlight.generation === cache.generation) {
+          return Effect.succeed(cache.inFlight.result);
+        }
+        const generation = cache.generation;
+        const result = Deferred.makeUnsafe<ProviderPluginsSnapshot, ProviderPluginsError>();
+        const inFlight = { generation, result };
+        cache.inFlight = inFlight;
+        // A change landed during this read: answer with the change's list, or a read after it.
+        const current = Effect.suspend(() =>
+          cache.snapshot === undefined
+            ? loadShared(instanceId, backend)
+            : Effect.succeed(cache.snapshot),
+        );
+        return listWith(backend).pipe(
+          Effect.matchEffect({
+            onSuccess: (snapshot) => {
+              if (cache.generation !== generation) return current;
+              cache.snapshot = snapshot;
+              return Effect.succeed(snapshot);
+            },
+            onFailure: (error) => (cache.generation === generation ? Effect.fail(error) : current),
+          }),
+          Deferred.into(result),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (cache.inFlight === inFlight) delete cache.inFlight;
+            }),
+          ),
+          Effect.interruptible,
+          Effect.forkDetach,
+          Effect.as(result),
+        );
+      }),
+    ).pipe(Effect.flatMap(Deferred.await));
+
+  // The Codex CLI can spend a minute re-downloading OpenAI's plugin catalog, so a panel
+  // opens on the last list and a background list replaces it for the next open.
   const list = Effect.fn("ProviderPlugins.list")(function* (input: ProviderPluginsInput) {
     const backend = yield* resolveBackend(input.instanceId, "list");
-    return yield* listWith(backend);
+    const cached = lists.get(input.instanceId)?.snapshot;
+    if (input.fresh === true || cached === undefined) {
+      return yield* loadShared(input.instanceId, backend);
+    }
+    yield* loadShared(input.instanceId, backend).pipe(Effect.ignore, Effect.forkDetach);
+    return cached;
   });
 
   /**
@@ -924,8 +1084,16 @@ export const makeProviderPlugins = Effect.fn("makeProviderPlugins")(function* (
       Effect.gen(function* () {
         const backend = yield* resolveBackend(instanceId, operation);
         yield* change(backend);
+        shared.epoch += 1;
+        // Drop the pre-change list first, so a failed read below cannot leave it served.
+        const cache = cacheFor(instanceId);
+        cache.generation += 1;
+        delete cache.snapshot;
         yield* providers.refreshInstance(instanceId);
-        return yield* listWith(backend);
+        const snapshot = yield* listWith(backend);
+        cache.generation += 1;
+        cache.snapshot = snapshot;
+        return snapshot;
       }),
     );
 

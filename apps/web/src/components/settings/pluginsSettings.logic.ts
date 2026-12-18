@@ -294,3 +294,30 @@ export function pluginCountLabel(count: number, resolve: MessageResolver = mSour
     msg`${plural({ count }, { one: part`${{ count }} plugin`, other: part`${{ count }} plugins` })}`,
   );
 }
+
+export type PluginStatusFilter = "all" | "installed" | "available";
+
+/**
+ * The groups narrowed to plugins matching the search and status. With neither set, every
+ * group stays, so an empty marketplace is still listed; otherwise empty groups drop out.
+ */
+export function filterPluginGroups(
+  groups: ReadonlyArray<PluginMarketplaceGroup>,
+  query: string,
+  status: PluginStatusFilter,
+): ReadonlyArray<PluginMarketplaceGroup> {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle.length === 0 && status === "all") return groups;
+  return groups.flatMap((group) => {
+    const groupMatches = needle.length > 0 && group.name.toLocaleLowerCase().includes(needle);
+    const plugins = group.plugins.filter(
+      (plugin) =>
+        (status === "all" || plugin.installed === (status === "installed")) &&
+        (needle.length === 0 ||
+          groupMatches ||
+          plugin.name.toLocaleLowerCase().includes(needle) ||
+          (plugin.description?.toLocaleLowerCase().includes(needle) ?? false)),
+    );
+    return plugins.length > 0 ? [{ ...group, plugins }] : [];
+  });
+}

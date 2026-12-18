@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   describePluginsFailure,
   describePluginsReadiness,
+  filterPluginGroups,
   groupPluginsByMarketplace,
   PLUGIN_ACCESS_DENIED_MESSAGE,
   pluginActionTarget,
@@ -190,6 +191,39 @@ describe("groupPluginsByMarketplace", () => {
       ["empty", null, true, []],
       ["gone", null, false, ["old@gone"]],
     ]);
+  });
+});
+
+describe("filterPluginGroups", () => {
+  const groups = groupPluginsByMarketplace({
+    marketplaces: [{ name: "team" }, { name: "empty" }],
+    plugins: [
+      {
+        id: "format@team",
+        name: "format",
+        marketplace: "team",
+        description: "Pretty code",
+        installed: false,
+        enabled: false,
+      },
+      { id: "lint@team", name: "lint", marketplace: "team", installed: true, enabled: true },
+    ],
+  });
+  const ids = (query: string, status: "all" | "installed" | "available") =>
+    filterPluginGroups(groups, query, status).map((group) => [
+      group.name,
+      group.plugins.map((plugin) => plugin.id),
+    ]);
+
+  it("keeps empty marketplaces until a search or status narrows the list", () => {
+    expect(ids("", "all")).toEqual([
+      ["team", ["lint@team", "format@team"]],
+      ["empty", []],
+    ]);
+    expect(ids("", "installed")).toEqual([["team", ["lint@team"]]]);
+    expect(ids("PRETTY", "all")).toEqual([["team", ["format@team"]]]);
+    expect(ids("team", "available")).toEqual([["team", ["format@team"]]]);
+    expect(ids("nothing", "all")).toEqual([]);
   });
 });
 

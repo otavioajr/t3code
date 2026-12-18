@@ -37,7 +37,6 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -241,7 +240,11 @@ import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/s
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
-import { makeProviderPlugins } from "./provider/ProviderPlugins.ts";
+import {
+  makeProviderPlugins,
+  makeProviderPluginsShared,
+  type ProviderPluginsShared,
+} from "./provider/ProviderPlugins.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -3329,7 +3332,7 @@ const layerWsRpc = (
   settingsClient: ServerSettings.SettingsClient,
   /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
-  providerPluginWrites?: Semaphore.Semaphore,
+  providerPluginsShared?: ProviderPluginsShared,
 ) =>
   Layer.mergeAll(
     layerServerConfigWsRpc({
@@ -3435,7 +3438,7 @@ const layerWsRpc = (
         const providerAuth = yield* ProviderAuthService.ProviderAuthService;
         const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
         const providerPlugins = yield* makeProviderPlugins(
-          providerPluginWrites ?? (yield* Semaphore.make(1)),
+          providerPluginsShared ?? (yield* makeProviderPluginsShared),
         );
         const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
         const npmRelease = yield* NpmRelease.NpmRelease;
@@ -5206,8 +5209,8 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
-    // Provider CLI config dirs are shared by every client, so plugin writes serialize per server.
-    const providerPluginWrites = yield* Semaphore.make(1);
+    // Provider CLI config dirs are shared by every client, so plugin writes and lists are per server.
+    const providerPluginsShared = yield* makeProviderPluginsShared;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
@@ -5222,7 +5225,7 @@ export const layer = Layer.unwrap(
                   reportProfiles,
                   connection.settingsClient,
                   connection.directFileAttachments,
-                  providerPluginWrites,
+                  providerPluginsShared,
                 ),
               ),
             ).pipe(

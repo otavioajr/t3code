@@ -1,14 +1,14 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { it as effectIt } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ProviderPlugin } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
-import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -22,6 +22,7 @@ import {
   buildPluginsSnapshot,
   classifyPluginCommandFailure,
   makeProviderPlugins,
+  makeProviderPluginsShared,
   normalizeMarketplaceSource,
   fromCodexPlugins,
   fromGrokPlugins,
@@ -506,7 +507,7 @@ const withFakeCli = <A, E>(
   Effect.gen(function* () {
     const cli = yield* makeFakeCli(installs);
     const value = yield* Effect.gen(function* () {
-      const plugins = yield* makeProviderPlugins(yield* Semaphore.make(1));
+      const plugins = yield* makeProviderPlugins(yield* makeProviderPluginsShared);
       return yield* use(plugins);
     }).pipe(Effect.provide(layerFor(spawnerFor(cli))));
     return {
@@ -641,10 +642,10 @@ describe("ProviderPlugins service", () => {
     Effect.gen(function* () {
       const cli = yield* makeFakeCli([]);
       // Two services built as two WebSocket connections build them, sharing one lock.
-      const sharedLock = yield* Semaphore.make(1);
+      const sharedState = yield* makeProviderPluginsShared;
       yield* Effect.gen(function* () {
-        const first = yield* makeProviderPlugins(sharedLock);
-        const second = yield* makeProviderPlugins(sharedLock);
+        const first = yield* makeProviderPlugins(sharedState);
+        const second = yield* makeProviderPlugins(sharedState);
         const a = yield* Effect.forkChild(
           first.install({ instanceId: claudeInstanceId, pluginId: "lint@team" }),
         );
@@ -683,7 +684,7 @@ describe("ProviderPlugins service", () => {
         ),
       );
       const failure = yield* Effect.gen(function* () {
-        const plugins = yield* makeProviderPlugins(yield* Semaphore.make(1));
+        const plugins = yield* makeProviderPlugins(yield* makeProviderPluginsShared);
         const fiber = yield* Effect.forkChild(
           plugins
             .install({ instanceId: claudeInstanceId, pluginId: "lint@team" })
@@ -696,6 +697,148 @@ describe("ProviderPlugins service", () => {
         reason: "command_failed",
         detail: "The plugin command did not finish in time. Check your connection, then try again.",
       });
+    }),
+  );
+});
+
+interface ListHold {
+  readonly held: Deferred.Deferred<void>;
+  readonly release: Deferred.Deferred<void>;
+}
+
+const makeHold = Effect.all({ held: Deferred.make<void>(), release: Deferred.make<void>() });
+
+/**
+ * The fake CLI, except that each queued hold parks the next `plugin list`: it reads the
+ * installs, signals `held`, and answers only once `release` completes.
+ */
+const holdingSpawner = (cli: FakeCli, holds: Ref.Ref<ReadonlyArray<ListHold>>) => {
+  const inner = spawnerFor(cli);
+  return ChildProcessSpawner.make((command) =>
+    inner.spawn(command).pipe(
+      Effect.tap(() =>
+        Effect.gen(function* () {
+          const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
+          if (args[1] !== "list") return;
+          const hold = yield* Ref.modify(holds, ([next, ...rest]) => [next, rest]);
+          if (hold === undefined) return;
+          yield* Deferred.succeed(hold.held, undefined);
+          yield* Deferred.await(hold.release);
+        }),
+      ),
+    ),
+  );
+};
+
+const listCommandCount = (cli: FakeCli) =>
+  Ref.get(cli.commands).pipe(
+    Effect.map((commands) => commands.filter((command) => command.args[1] === "list").length),
+  );
+
+const isLintInstalled = (snapshot: { readonly plugins: ReadonlyArray<ProviderPlugin> }) =>
+  snapshot.plugins.find((plugin) => plugin.id === "lint@team")?.installed;
+
+describe("ProviderPlugins list cache", () => {
+  effectIt.effect("reopens on the last list while one read refreshes it behind", () =>
+    Effect.gen(function* () {
+      const cli = yield* makeFakeCli([]);
+      const holds = yield* Ref.make<ReadonlyArray<ListHold>>([]);
+      const hold = yield* makeHold;
+      yield* Effect.gen(function* () {
+        const plugins = yield* makeProviderPlugins(yield* makeProviderPluginsShared);
+        const first = yield* plugins.list({ instanceId: claudeInstanceId });
+        expect(isLintInstalled(first)).toBe(false);
+
+        // Installed outside T3 Code, as with the CLI in a terminal.
+        yield* Ref.set(cli.installs, [{ id: "lint@team", scope: "user", enabled: true }]);
+        yield* Ref.set(holds, [hold]);
+        const reopened = yield* plugins.list({ instanceId: claudeInstanceId });
+        expect(isLintInstalled(reopened)).toBe(false);
+
+        const refresh = yield* Effect.forkChild(
+          plugins.list({ instanceId: claudeInstanceId, fresh: true }),
+        );
+        yield* Deferred.await(hold.held);
+        yield* Deferred.succeed(hold.release, undefined);
+        expect(isLintInstalled(yield* Fiber.join(refresh))).toBe(true);
+        expect(isLintInstalled(yield* plugins.list({ instanceId: claudeInstanceId }))).toBe(true);
+      }).pipe(Effect.provide(layerFor(holdingSpawner(cli, holds))));
+      // The first open, then one shared read for the reopen and the refresh that joined it.
+      expect(yield* listCommandCount(cli)).toBe(2);
+    }),
+  );
+
+  effectIt.effect("answers a refresh that a change overtook with the change's list", () =>
+    Effect.gen(function* () {
+      const cli = yield* makeFakeCli([]);
+      const holds = yield* Ref.make<ReadonlyArray<ListHold>>([]);
+      const hold = yield* makeHold;
+      yield* Effect.gen(function* () {
+        const plugins = yield* makeProviderPlugins(yield* makeProviderPluginsShared);
+        yield* Ref.set(holds, [hold]);
+        const refresh = yield* Effect.forkChild(
+          plugins.list({ instanceId: claudeInstanceId, fresh: true }),
+        );
+        yield* Deferred.await(hold.held);
+        const installed = yield* plugins.install({
+          instanceId: claudeInstanceId,
+          pluginId: "lint@team",
+        });
+        expect(isLintInstalled(installed)).toBe(true);
+
+        yield* Deferred.succeed(hold.release, undefined);
+        expect(isLintInstalled(yield* Fiber.join(refresh))).toBe(true);
+        expect(isLintInstalled(yield* plugins.list({ instanceId: claudeInstanceId }))).toBe(true);
+      }).pipe(Effect.provide(layerFor(holdingSpawner(cli, holds))));
+    }),
+  );
+
+  effectIt.effect("answers a refresh that ends mid-change with the change's list", () =>
+    Effect.gen(function* () {
+      const cli = yield* makeFakeCli([]);
+      const holds = yield* Ref.make<ReadonlyArray<ListHold>>([]);
+      const refreshHold = yield* makeHold;
+      const changeHold = yield* makeHold;
+      yield* Effect.gen(function* () {
+        const plugins = yield* makeProviderPlugins(yield* makeProviderPluginsShared);
+        yield* Ref.set(holds, [refreshHold, changeHold]);
+        const refresh = yield* Effect.forkChild(
+          plugins.list({ instanceId: claudeInstanceId, fresh: true }),
+        );
+        yield* Deferred.await(refreshHold.held);
+        const install = yield* Effect.forkChild(
+          plugins.install({ instanceId: claudeInstanceId, pluginId: "lint@team" }),
+        );
+        yield* Deferred.await(changeHold.held);
+
+        // The pre-change read ends while the change's own read is still running.
+        yield* Deferred.succeed(refreshHold.release, undefined);
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(changeHold.release, undefined);
+        expect(isLintInstalled(yield* Fiber.join(install))).toBe(true);
+        expect(isLintInstalled(yield* Fiber.join(refresh))).toBe(true);
+      }).pipe(Effect.provide(layerFor(holdingSpawner(cli, holds))));
+    }),
+  );
+
+  effectIt.effect("runs one read for panels that open at once on two connections", () =>
+    Effect.gen(function* () {
+      const cli = yield* makeFakeCli([]);
+      const holds = yield* Ref.make<ReadonlyArray<ListHold>>([]);
+      const hold = yield* makeHold;
+      yield* Effect.gen(function* () {
+        const shared = yield* makeProviderPluginsShared;
+        const first = yield* makeProviderPlugins(shared);
+        const second = yield* makeProviderPlugins(shared);
+        yield* Ref.set(holds, [hold]);
+        const a = yield* Effect.forkChild(first.list({ instanceId: claudeInstanceId }));
+        yield* Deferred.await(hold.held);
+        const b = yield* Effect.forkChild(second.list({ instanceId: claudeInstanceId }));
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(hold.release, undefined);
+        expect(yield* Fiber.join(b)).toEqual(yield* Fiber.join(a));
+      }).pipe(Effect.provide(layerFor(holdingSpawner(cli, holds))));
+      expect(yield* listCommandCount(cli)).toBe(1);
     }),
   );
 });
@@ -728,14 +871,19 @@ const codexSpawner = (
           ? JSON.stringify({
               marketplaces: [{ name: "team", marketplaceSource: { source: "acme/plugins" } }],
             })
-          : args[1] === "list"
+          : args[1] === "list" && args.includes("--marketplace")
             ? JSON.stringify({
-                installed: [
-                  { pluginId: "lint@team", name: "lint", marketplaceName: "team", enabled: true },
-                ],
-                available: [],
+                installed: [],
+                available: [{ pluginId: "format@team", name: "format", marketplaceName: "team" }],
               })
-            : "";
+            : args[1] === "list"
+              ? JSON.stringify({
+                  installed: [
+                    { pluginId: "lint@team", name: "lint", marketplaceName: "team", enabled: true },
+                  ],
+                  available: [],
+                })
+              : "";
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -771,7 +919,7 @@ describe("ProviderPlugins service for Codex", () => {
       ).pipe(Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)));
 
       const snapshot = yield* Effect.gen(function* () {
-        const plugins = yield* makeProviderPlugins(yield* Semaphore.make(1));
+        const plugins = yield* makeProviderPlugins(yield* makeProviderPluginsShared);
         yield* plugins.install({ instanceId: codexInstanceId, pluginId: "format@team" });
         yield* plugins.uninstall({ instanceId: codexInstanceId, pluginId: "lint@team" });
         yield* plugins.updateMarketplace({ instanceId: codexInstanceId, marketplace: "team" });
@@ -789,8 +937,22 @@ describe("ProviderPlugins service for Codex", () => {
       ]);
       expect(commands.every((command) => command.home?.endsWith(".codex") === true)).toBe(true);
       expect(snapshot.marketplaces).toEqual([{ name: "team", source: "acme/plugins" }]);
-      expect(snapshot.plugins.map((plugin) => [plugin.id, plugin.enabled])).toEqual([
+      expect(snapshot.plugins.map((plugin) => [plugin.id, plugin.installed])).toEqual([
+        ["format@team", false],
         ["lint@team", true],
+      ]);
+      // A bare `--available` also prints OpenAI's remote catalog, so it is never asked for.
+      const availableReads = commands
+        .map((command) => command.args.slice(1))
+        .filter((args) => args[0] === "list" && args.includes("--available"));
+      expect(availableReads.at(-1)).toEqual([
+        "list",
+        "--json",
+        "--available",
+        "--marketplace",
+        "team",
+        "--disable",
+        "remote_plugin",
       ]);
     }),
   );

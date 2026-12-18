@@ -1,7 +1,19 @@
 import { T, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { InfoIcon, LockIcon, PlugIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  EllipsisIcon,
+  InfoIcon,
+  LockIcon,
+  PackageIcon,
+  PlugIcon,
+  PlusIcon,
+  SearchIcon,
+  StoreIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ProviderDriverKind,
@@ -24,17 +36,24 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { RefreshIcon } from "../ui/refresh-icon";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import {
   ADD_MARKETPLACE_TARGET,
   describePluginsFailure,
   describePluginsReadiness,
+  filterPluginGroups,
   groupPluginsByMarketplace,
   marketplaceTarget,
   pluginActionTarget,
@@ -44,6 +63,7 @@ import {
   vanishedPluginTargets,
   type PluginAction,
   type PluginMarketplaceGroup,
+  type PluginStatusFilter,
   type PluginsFailureView,
 } from "./pluginsSettings.logic";
 
@@ -61,33 +81,27 @@ interface PluginActionError {
 
 type PluginActionErrors = ReadonlyMap<string, PluginActionError>;
 
-const ALL_PROVIDERS = "all";
-
-const listFormat = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
-
-/** One provider instance, or every one at once. */
-type PluginsSelection = ProviderInstanceId | typeof ALL_PROVIDERS;
+interface AddToAllFailure {
+  readonly instance: ServerProvider;
+  readonly view: PluginsFailureView;
+}
 
 /**
- * Plugins are installed into a Claude, Codex, or Grok instance on one environment, so
- * the page manages that environment's instances of those providers. Only marketplaces
- * the user added are browsable; there is no catalog.
+ * Plugins are installed into a Claude, Codex, or Grok instance on one environment. The
+ * page shows one instance at a time, picked from tabs, so each opens only its own list.
+ * Only marketplaces the user added are browsable; there is no catalog.
  */
 export function PluginsSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
   const serverProviders = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const pluginInstances = (serverProviders ?? EMPTY_SERVER_PROVIDERS).filter((provider) =>
     PLUGIN_DRIVERS.has(provider.driver),
   );
-  // With more than one provider the page opens on All, which manages every one at once.
-  const [selection, setSelection] = useState<PluginsSelection | null>(null);
-  const showAll = pluginInstances.length > 1 && (selection ?? ALL_PROVIDERS) === ALL_PROVIDERS;
+  const [selection, setSelection] = useState<ProviderInstanceId | null>(null);
   const instance =
     pluginInstances.find((provider) => provider.instanceId === selection) ??
+    pluginInstances.find((provider) => provider.enabled) ??
     pluginInstances[0] ??
     null;
-  // Bumped after an add to all providers, so every provider's list reloads.
-  const [reloadSignal, setReloadSignal] = useState(0);
 
   if (serverProviders === null) {
     return (
@@ -122,165 +136,67 @@ export function PluginsSettings({ environmentId }: { readonly environmentId: Env
     );
   }
 
-  const selector =
-    pluginInstances.length > 1 ? (
-      <InstanceSelect
-        selection={showAll ? ALL_PROVIDERS : instance.instanceId}
-        instances={pluginInstances}
-        onSelect={setSelection}
-      />
-    ) : null;
-
-  if (showAll) {
-    return (
-      <SettingsPageContainer>
-        <AddToAllProvidersSection
-          environmentId={environmentId}
-          instances={pluginInstances}
-          selector={selector}
-          onAdded={() => setReloadSignal((signal) => signal + 1)}
-        />
-        {pluginInstances.map((candidate) => (
-          <PluginsInstancePanel
-            key={candidate.instanceId}
-            environmentId={environmentId}
-            instance={candidate}
-            title={instanceLabel(candidate)}
-            headerControl={null}
-            showAddRow={false}
-            reloadSignal={reloadSignal}
-          />
-        ))}
-      </SettingsPageContainer>
-    );
-  }
-
   return (
     <SettingsPageContainer>
-      {/* Keyed by instance: switching instances remounts and reloads the list. */}
+      {pluginInstances.length > 1 ? (
+        <ProviderTabs
+          selected={instance.instanceId}
+          instances={pluginInstances}
+          onSelect={setSelection}
+        />
+      ) : null}
+      {/* Keyed by instance: switching tabs remounts and reads that provider's list. */}
       <PluginsInstancePanel
         key={instance.instanceId}
         environmentId={environmentId}
         instance={instance}
-        title={gt`Marketplaces`}
-        headerControl={selector}
-        showAddRow
-        reloadSignal={reloadSignal}
+        allInstances={pluginInstances}
       />
     </SettingsPageContainer>
   );
 }
 
-/**
- * Adds one marketplace to every provider that can take it. Each provider clones the
- * repository on its own, so one can fail while the others succeed; failures are listed
- * per provider and a retry repeats the add only where it failed.
- */
-function AddToAllProvidersSection({
-  environmentId,
+function ProviderTabs({
+  selected,
   instances,
-  selector,
-  onAdded,
+  onSelect,
 }: {
-  readonly environmentId: EnvironmentId;
+  readonly selected: ProviderInstanceId;
   readonly instances: ReadonlyArray<ServerProvider>;
-  readonly selector: ReactNode;
-  readonly onAdded: () => void;
+  readonly onSelect: (instanceId: ProviderInstanceId) => void;
 }) {
   const gt = useGT();
-  const messages = useMessages();
-  const canManage = useAtomValue(
-    serverEnvironment.addProviderPluginMarketplace.permissionAtom(environmentId),
-  );
-  const addMarketplace = useAtomCommand(serverEnvironment.addProviderPluginMarketplace, {
-    reportFailure: false,
-  });
-  const [pending, setPending] = useState(false);
-  const [failures, setFailures] = useState<
-    ReadonlyArray<{ readonly instance: ServerProvider; readonly view: PluginsFailureView }>
-  >([]);
-  const [lastSource, setLastSource] = useState<string | null>(null);
-  const ready = instances.filter(
-    (candidate) => describePluginsReadiness(candidate, messages)?.blocksChanges !== true,
-  );
-
-  const addTo = async (targets: ReadonlyArray<ServerProvider>, source: string) => {
-    setPending(true);
-    setLastSource(source);
-    const results = await Promise.all(
-      targets.map(async (target) => ({
-        instance: target,
-        result: await addMarketplace({
-          environmentId,
-          input: { instanceId: target.instanceId, source },
-        }),
-      })),
-    );
-    setPending(false);
-    const failed = results.flatMap(({ instance, result }) =>
-      result._tag === "Failure" && !isAtomCommandInterrupted(result)
-        ? [
-            {
-              instance,
-              view: describePluginsFailure("add-marketplace", squashAtomCommandFailure(result)),
-            },
-          ]
-        : [],
-    );
-    setFailures(failed);
-    if (failed.length < results.length) onAdded();
-    return failed.length === 0;
-  };
-
-  const skipped = instances.length - ready.length;
   return (
-    <SettingsSection title={gt`All providers`} headerAction={selector}>
-      <AddMarketplaceRow
-        description={
-          skipped > 0
-            ? gt`Adds the repository to ${{ providers: listFormat.format(ready.map(instanceLabel)) }} at once. Providers that are off or not installed are skipped.`
-            : gt`Adds the repository to ${{ providers: listFormat.format(ready.map(instanceLabel)) }} at once.`
-        }
-        canChange={canManage && ready.length > 0}
-        pending={pending}
-        onSubmit={(source) => addTo(ready, source)}
-      >
-        {failures.map((failure) => (
-          <div key={failure.instance.instanceId} className="pb-2">
-            <PluginsFailureAlert
-              view={{
-                ...failure.view,
-                heading: `${instanceLabel(failure.instance)}: ${failure.view.heading}`,
-              }}
-              retrying={pending}
-              onRetry={() => {
-                if (lastSource !== null) void addTo([failure.instance], lastSource);
-              }}
-            />
-          </div>
-        ))}
-      </AddMarketplaceRow>
-    </SettingsSection>
+    <ToggleGroup
+      aria-label={gt({ context: "AI provider selector" })`Provider`}
+      variant="segmented"
+      className="flex-wrap"
+      value={[selected]}
+      onValueChange={(next) => {
+        const picked = instances.find((candidate) => candidate.instanceId === next[0]);
+        if (picked) onSelect(picked.instanceId);
+      }}
+    >
+      {instances.map((candidate) => (
+        <Toggle key={candidate.instanceId} value={candidate.instanceId}>
+          <span className={candidate.enabled ? undefined : "opacity-60"}>
+            {instanceLabel(candidate)}
+          </span>
+        </Toggle>
+      ))}
+    </ToggleGroup>
   );
 }
 
 function PluginsInstancePanel({
   environmentId,
   instance,
-  title,
-  headerControl,
-  showAddRow,
-  reloadSignal,
+  allInstances,
 }: {
   readonly environmentId: EnvironmentId;
   readonly instance: ServerProvider;
-  readonly title: string;
-  /** The provider picker, when the page shows one provider at a time. */
-  readonly headerControl: ReactNode;
-  /** False under All, where one shared row adds to every provider. */
-  readonly showAddRow: boolean;
-  /** Each change reloads the list, after a marketplace was added from outside the panel. */
-  readonly reloadSignal: number;
+  /** Every plugin-capable instance, for adding one marketplace to all of them. */
+  readonly allInstances: ReadonlyArray<ServerProvider>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -317,6 +233,9 @@ function PluginsInstancePanel({
   const [loadFailure, setLoadFailure] = useState<PluginsFailureView | null>(null);
   const [errors, setErrors] = useState<PluginActionErrors>(() => new Map());
   const [pendingTargets, setPendingTargets] = useState<ReadonlySet<string>>(() => new Set());
+  const [addToAllFailures, setAddToAllFailures] = useState<ReadonlyArray<AddToAllFailure>>([]);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<PluginStatusFilter>("all");
   // Refs guard re-entry: state can lag a second click that lands before the re-render.
   const loadingRef = useRef(false);
   const pendingRef = useRef<Set<string>>(new Set());
@@ -333,10 +252,10 @@ function PluginsInstancePanel({
     if (vanished.size > 0) setErrors((current) => withoutTargets(current, vanished));
   };
 
-  // The panel is keyed by instance, so the load effect runs once per provider.
-  const requestPlugins = useStableCallback(async () => {
+  // Opening the panel takes the server's last list; a refresh waits for the provider CLI.
+  const requestPlugins = useStableCallback(async (fresh: boolean) => {
     const mutationsBefore = mutationsLandedRef.current;
-    const result = await listPlugins({ environmentId, input: { instanceId } });
+    const result = await listPlugins({ environmentId, input: { instanceId, fresh } });
     if (result._tag === "Success") {
       if (mutationsLandedRef.current === mutationsBefore) applySnapshot(result.value);
       setLoadFailure(null);
@@ -347,27 +266,17 @@ function PluginsInstancePanel({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the provider CLI's plugin list over RPC while the panel is mounted
   useEffect(() => {
-    void requestPlugins();
+    void requestPlugins(false);
   }, [requestPlugins]);
-
-  // A marketplace added from the All row changed this provider's list outside the panel.
-  const lastReloadSignalRef = useRef(reloadSignal);
 
   const refreshPlugins = useStableCallback(async () => {
     if (loadingRef.current) return;
     loadingRef.current = true;
     setLoading(true);
-    await requestPlugins();
+    await requestPlugins(true);
     loadingRef.current = false;
     setLoading(false);
   });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reloads from the provider CLI when another row changed its marketplaces
-  useEffect(() => {
-    if (lastReloadSignalRef.current === reloadSignal) return;
-    lastReloadSignalRef.current = reloadSignal;
-    void refreshPlugins();
-  }, [refreshPlugins, reloadSignal]);
 
   const dispatch = (
     action: PluginAction,
@@ -400,15 +309,19 @@ function PluginsInstancePanel({
     }
   };
 
+  const markPending = (target: string, pending: boolean) => {
+    if (pending) pendingRef.current.add(target);
+    else pendingRef.current.delete(target);
+    setPendingTargets(new Set(pendingRef.current));
+  };
+
   /** Resolves true when the change landed, so the add form knows to clear its draft. */
   const runAction = async (action: PluginAction): Promise<boolean> => {
     const target = pluginActionTarget(action);
     if (pendingRef.current.has(target)) return false;
-    pendingRef.current.add(target);
-    setPendingTargets(new Set(pendingRef.current));
+    markPending(target, true);
     const result = await dispatch(action);
-    pendingRef.current.delete(target);
-    setPendingTargets(new Set(pendingRef.current));
+    markPending(target, false);
     if (result._tag === "Success") {
       mutationsLandedRef.current += 1;
       applySnapshot(result.value);
@@ -426,6 +339,55 @@ function PluginsInstancePanel({
     return false;
   };
 
+  /**
+   * Each provider clones the repository on its own, so one can fail while the others
+   * succeed; failures are listed per provider and a retry repeats the add only there.
+   */
+  const addToProviders = async (
+    targets: ReadonlyArray<ServerProvider>,
+    source: string,
+  ): Promise<boolean> => {
+    if (pendingRef.current.has(ADD_MARKETPLACE_TARGET)) return false;
+    markPending(ADD_MARKETPLACE_TARGET, true);
+    const results = await Promise.all(
+      targets.map(async (target) => ({
+        instance: target,
+        result: await addMarketplace({
+          environmentId,
+          input: { instanceId: target.instanceId, source },
+        }),
+      })),
+    );
+    markPending(ADD_MARKETPLACE_TARGET, false);
+    const failed = results.flatMap(({ instance: target, result }) =>
+      result._tag === "Failure" && !isAtomCommandInterrupted(result)
+        ? [
+            {
+              instance: target,
+              view: describePluginsFailure("add-marketplace", squashAtomCommandFailure(result)),
+            },
+          ]
+        : [],
+    );
+    setAddToAllFailures(failed);
+    const own = results.find(({ instance: target }) => target.instanceId === instanceId);
+    if (own?.result._tag === "Success") {
+      mutationsLandedRef.current += 1;
+      applySnapshot(own.result.value);
+    }
+    return failed.length === 0;
+  };
+
+  const readyInstances = allInstances.filter(
+    (candidate) => describePluginsReadiness(candidate, messages)?.blocksChanges !== true,
+  );
+  const [lastAllSource, setLastAllSource] = useState<string | null>(null);
+  const submitMarketplace = (source: string, toAll: boolean) => {
+    if (!toAll) return runAction({ kind: "add-marketplace", source });
+    setLastAllSource(source);
+    return addToProviders(readyInstances, source);
+  };
+
   // Removing a marketplace or uninstalling a plugin is hard to undo, so both ask first.
   const confirmThen = async (action: PluginAction, message: string) => {
     const confirmed = await ensureLocalApi().dialogs.confirm(message, {
@@ -434,18 +396,25 @@ function PluginsInstancePanel({
     if (confirmed) await runAction(action);
   };
 
-  const submitMarketplace = (source: string) => runAction({ kind: "add-marketplace", source });
-
   const groups = snapshot === null ? [] : groupPluginsByMarketplace(snapshot);
+  const visibleGroups = filterPluginGroups(groups, query, statusFilter);
+  const installedCount = snapshot?.plugins.filter((plugin) => plugin.installed).length ?? 0;
+  const availableCount = (snapshot?.plugins.length ?? 0) - installedCount;
   const addPending = pendingTargets.has(ADD_MARKETPLACE_TARGET);
   const addError = errors.get(ADD_MARKETPLACE_TARGET);
+  const label = instanceLabel(instance);
+  const filtering = query.trim().length > 0 || statusFilter !== "all";
 
   return (
-    <SettingsSection
-      title={title}
-      headerAction={
-        <div className="flex items-center gap-2">
-          {headerControl}
+    <>
+      <SettingsSection
+        title={label}
+        description={
+          snapshot === null
+            ? undefined
+            : gt`${{ installed: installedCount }} installed · ${{ available: availableCount }} available to install`
+        }
+        headerAction={
           <Button
             size="xs"
             variant="outline"
@@ -455,170 +424,285 @@ function PluginsInstancePanel({
             <RefreshIcon refreshing={loading} size="xs" />
             {loading ? gt`Refreshing` : gt`Refresh`}
           </Button>
-        </div>
-      }
-    >
-      {readiness ? (
-        <div className="px-3 py-3 sm:px-4">
-          <Alert variant={readiness.tone}>
-            {readiness.tone === "info" ? <InfoIcon /> : <TriangleAlertIcon />}
-            <AlertTitle>{readiness.heading}</AlertTitle>
-            <AlertDescription>{readiness.message}</AlertDescription>
-            <AlertAction>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() =>
-                  void navigate({
-                    to: "/settings/providers",
-                    search: { environmentId, instanceId },
-                  })
-                }
-              >
-                <T>Open Providers</T>
-              </Button>
-            </AlertAction>
-          </Alert>
-        </div>
-      ) : null}
+        }
+      >
+        {readiness ? (
+          <div className="px-3 py-3 sm:px-4">
+            <Alert variant={readiness.tone}>
+              {readiness.tone === "info" ? <InfoIcon /> : <TriangleAlertIcon />}
+              <AlertTitle>{readiness.heading}</AlertTitle>
+              <AlertDescription>{readiness.message}</AlertDescription>
+              <AlertAction>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    void navigate({
+                      to: "/settings/providers",
+                      search: { environmentId, instanceId },
+                    })
+                  }
+                >
+                  <T>Open Providers</T>
+                </Button>
+              </AlertAction>
+            </Alert>
+          </div>
+        ) : null}
 
-      {canManage ? null : (
-        <div className="px-3 py-3 sm:px-4">
-          <Alert variant="info">
-            <InfoIcon />
-            <AlertDescription>
-              <T>This connection can view plugins but cannot change them.</T>
-            </AlertDescription>
-          </Alert>
-        </div>
-      )}
+        {canManage ? null : (
+          <div className="px-3 py-3 sm:px-4">
+            <Alert variant="info">
+              <InfoIcon />
+              <AlertDescription>
+                <T>This connection can view plugins but cannot change them.</T>
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
 
-      {loadFailure ? (
-        <div className="px-3 py-3 sm:px-4">
-          <PluginsFailureAlert
-            view={loadFailure}
-            retrying={loading}
-            onRetry={() => void refreshPlugins()}
-          />
-        </div>
-      ) : null}
+        {loadFailure ? (
+          <div className="px-3 py-3 sm:px-4">
+            <PluginsFailureAlert
+              view={loadFailure}
+              retrying={loading}
+              onRetry={() => void refreshPlugins()}
+            />
+          </div>
+        ) : null}
 
-      {showAddRow ? (
-        <AddMarketplaceRow
-          description={gt`A GitHub repository, as owner/repo or its link. Its plugins are listed once added.`}
+        <AddMarketplaceForm
           canChange={canChange}
           pending={addPending}
+          otherProviderCount={
+            readyInstances.filter((candidate) => candidate.instanceId !== instanceId).length
+          }
           onSubmit={submitMarketplace}
         >
           {addError ? (
-            <div className="pb-2">
-              <PluginsFailureAlert
-                view={addError.view}
-                retrying={addPending}
-                onRetry={() => void runAction(addError.action)}
-              />
-            </div>
+            <PluginsFailureAlert
+              view={addError.view}
+              retrying={addPending}
+              onRetry={() => void runAction(addError.action)}
+            />
           ) : null}
-        </AddMarketplaceRow>
-      ) : null}
+          {addToAllFailures.map((failure) => (
+            <PluginsFailureAlert
+              key={failure.instance.instanceId}
+              view={{
+                ...failure.view,
+                heading: `${instanceLabel(failure.instance)}: ${failure.view.heading}`,
+              }}
+              retrying={addPending}
+              onRetry={() => {
+                if (lastAllSource !== null) void addToProviders([failure.instance], lastAllSource);
+              }}
+            />
+          ))}
+        </AddMarketplaceForm>
+      </SettingsSection>
 
-      {snapshot === null && loadFailure === null ? (
-        <div className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground sm:px-4">
-          <Spinner size="sm" /> <T>Loading plugins</T>
+      <SettingsSection
+        title={gt`Marketplaces`}
+        variant="plain"
+        headerAction={
+          snapshot !== null && snapshot.plugins.length > 0 ? (
+            <ToggleGroup
+              aria-label={gt`Show plugins`}
+              variant="segmented"
+              value={[statusFilter]}
+              onValueChange={(next) => {
+                const picked = next[0];
+                if (picked === "all" || picked === "installed" || picked === "available") {
+                  setStatusFilter(picked);
+                }
+              }}
+            >
+              <Toggle value="all">{gt({ context: "filter, every plugin" })`All`}</Toggle>
+              <Toggle value="installed">
+                {gt({ context: "filter, installed plugins" })`Installed`}
+              </Toggle>
+              <Toggle value="available">
+                {gt({ context: "filter, plugins not installed" })`Available`}
+              </Toggle>
+            </ToggleGroup>
+          ) : null
+        }
+      >
+        {snapshot !== null && snapshot.plugins.length > 0 ? (
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="text"
+              role="searchbox"
+              value={query}
+              aria-label={gt`Search plugins`}
+              placeholder={gt`Search plugins by name or description`}
+              autoComplete="off"
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) setQuery("");
+              }}
+            />
+          </InputGroup>
+        ) : null}
+
+        {snapshot === null && loadFailure === null ? (
+          <PluginsLoading driver={instance.driver} label={label} />
+        ) : null}
+        {snapshot !== null && groups.length === 0 ? (
+          <Empty size="compact">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <StoreIcon />
+              </EmptyMedia>
+              <EmptyTitle>
+                <T>No marketplaces yet</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Add a GitHub repository above to see the plugins it offers.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : null}
+        {filtering && groups.length > 0 && visibleGroups.length === 0 ? (
+          <p className="px-1 py-6 text-center text-sm text-muted-foreground">
+            <T>No plugins match this search.</T>
+          </p>
+        ) : null}
+        {visibleGroups.map((group) => (
+          <MarketplaceCard
+            key={group.name}
+            group={group}
+            // A search opens every match; otherwise only marketplaces the user added start open.
+            defaultOpen={filtering || (group.added && !group.builtIn)}
+            forceOpen={filtering}
+            canChange={canChange}
+            pendingTargets={pendingTargets}
+            errors={errors}
+            onAction={(action) => void runAction(action)}
+            onConfirmedAction={(action, message) => void confirmThen(action, message)}
+          />
+        ))}
+      </SettingsSection>
+    </>
+  );
+}
+
+function PluginsLoading({ driver, label }: { readonly driver: string; readonly label: string }) {
+  const gt = useGT();
+  return (
+    <div className="grid gap-3 rounded-xl border bg-card p-4">
+      <div className="flex items-start gap-2 text-sm">
+        <Spinner size="sm" className="mt-0.5" />
+        <div className="space-y-0.5">
+          <p className="font-medium text-foreground">{gt`Reading plugins from ${{ label }}`}</p>
+          {driver === "codex" ? (
+            <p className="text-xs text-muted-foreground">
+              <T>
+                The first read can take up to two minutes while Codex downloads OpenAI&apos;s plugin
+                catalog. Later opens are instant.
+              </T>
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      {snapshot !== null && groups.length === 0 ? (
-        <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4">
-          <T>No marketplaces yet. Add a repository above to see its plugins.</T>
-        </p>
-      ) : null}
-      {groups.map((group) => (
-        <MarketplaceBlock
-          key={group.name}
-          group={group}
-          canChange={canChange}
-          pendingTargets={pendingTargets}
-          errors={errors}
-          onAction={(action) => void runAction(action)}
-          onConfirmedAction={(action, message) => void confirmThen(action, message)}
-        />
-      ))}
-    </SettingsSection>
+      </div>
+      <div className="grid gap-2">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-2/3" />
+      </div>
+    </div>
   );
 }
 
 /**
- * The draft lives here, not in the panel, so typing re-renders this row alone and not
+ * The draft lives here, not in the panel, so typing re-renders this form alone and not
  * every marketplace and plugin row beneath it.
  */
-function AddMarketplaceRow({
-  description,
+function AddMarketplaceForm({
   canChange,
   pending,
+  otherProviderCount,
   onSubmit,
   children,
 }: {
-  readonly description: string;
   readonly canChange: boolean;
   readonly pending: boolean;
-  readonly onSubmit: (source: string) => Promise<boolean>;
-  /** Failures of the last add, shown under the row. */
+  /** Ready providers besides this one, which "add to every provider" also reaches. */
+  readonly otherProviderCount: number;
+  readonly onSubmit: (source: string, toAll: boolean) => Promise<boolean>;
+  /** Failures of the last add, shown under the form. */
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState("");
+  const [toAll, setToAll] = useState(false);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const source = draft.trim();
     if (!canChange || pending || source.length === 0) return;
-    void onSubmit(source).then((added) => {
+    void onSubmit(source, toAll && otherProviderCount > 0).then((added) => {
       if (added) setDraft((current) => (current.trim() === source ? "" : current));
     });
   };
   return (
-    <SettingsRow
-      title={gt`Add marketplace`}
-      description={description}
-      control={
-        <form
-          className="flex w-full items-center gap-2 @min-[32rem]/settings-row:w-auto"
-          onSubmit={submit}
-        >
-          <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-72">
-            {/* Read-only while adding, not disabled: a disabled input drops focus, and Enter is how users add. */}
-            <Input
-              font="mono"
-              size="sm"
-              aria-label={gt`Marketplace source`}
-              autoCapitalize="none"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={gt`owner/repo or https://github.com/owner/repo`}
-              value={draft}
-              disabled={!canChange}
-              readOnly={pending}
-              onValueChange={(value) => setDraft(value)}
-            />
-          </div>
-          <Button
-            type="submit"
+    <div className="grid gap-2.5 px-3 py-3.5 sm:px-4">
+      <div className="space-y-0.5">
+        <p className="text-sm font-medium text-foreground">
+          <T>Add marketplace</T>
+        </p>
+        <p className="text-xs text-muted-foreground">
+          <T>A GitHub repository, as owner/repo or its link. Its plugins are listed once added.</T>
+        </p>
+      </div>
+      <form className="flex w-full items-center gap-2" onSubmit={submit}>
+        <div className="min-w-0 flex-1">
+          {/* Read-only while adding, not disabled: a disabled input drops focus, and Enter is how users add. */}
+          <Input
+            font="mono"
             size="sm"
-            variant="outline"
-            disabled={!canChange || pending || draft.trim().length === 0}
-          >
-            {pending ? <Spinner size="xs" /> : <PlusIcon />}
-            {pending ? gt`Adding` : gt({ context: "button, adds a marketplace" })`Add`}
-          </Button>
-        </form>
-      }
-    >
+            aria-label={gt`Marketplace source`}
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={gt`owner/repo or https://github.com/owner/repo`}
+            value={draft}
+            disabled={!canChange}
+            readOnly={pending}
+            onValueChange={(value) => setDraft(value)}
+          />
+        </div>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={!canChange || pending || draft.trim().length === 0}
+        >
+          {pending ? <Spinner size="xs" /> : <PlusIcon />}
+          {pending ? gt`Adding` : gt({ context: "button, adds a marketplace" })`Add`}
+        </Button>
+      </form>
+      {otherProviderCount > 0 ? (
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <Checkbox
+            checked={toAll}
+            disabled={!canChange || pending}
+            onCheckedChange={(checked) => setToAll(checked === true)}
+          />
+          <T>Also add to every other provider</T>
+        </label>
+      ) : null}
       {children}
-    </SettingsRow>
+    </div>
   );
 }
 
-function MarketplaceBlock({
+function MarketplaceCard({
   group,
+  defaultOpen,
+  forceOpen,
   canChange,
   pendingTargets,
   errors,
@@ -626,6 +710,9 @@ function MarketplaceBlock({
   onConfirmedAction,
 }: {
   readonly group: PluginMarketplaceGroup;
+  readonly defaultOpen: boolean;
+  /** While searching, every matching marketplace stays open. */
+  readonly forceOpen: boolean;
   readonly canChange: boolean;
   readonly pendingTargets: ReadonlySet<string>;
   readonly errors: PluginActionErrors;
@@ -634,55 +721,97 @@ function MarketplaceBlock({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const [open, setOpen] = useState(defaultOpen);
   const target = marketplaceTarget(group.name);
   const busy = pendingTargets.has(target);
   const error = errors.get(target);
   const controlsDisabled = !canChange || busy;
+  const installed = group.plugins.filter((plugin) => plugin.installed).length;
+  const source = group.builtIn
+    ? gt`Built in`
+    : (group.source ?? (group.added ? gt`Source not reported` : gt`No longer added`));
   return (
-    <div className="grid gap-2 py-3">
-      <div className="flex min-w-0 items-center justify-between gap-3 px-3 sm:px-4">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-foreground">{group.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            {group.builtIn
-              ? gt`Built in`
-              : (group.source ?? (group.added ? gt`Source not reported` : gt`No longer added`))}
-            {" · "}
-            {pluginCountLabel(group.plugins.length, messages)}
-          </p>
-        </div>
+    <Collapsible
+      open={forceOpen || open}
+      onOpenChange={setOpen}
+      render={<div className="overflow-hidden rounded-xl border bg-card" />}
+    >
+      <div className="flex min-w-0 items-center gap-2 px-3 py-2.5 sm:px-4">
+        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2.5 text-left">
+          <ChevronRightIcon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90"
+          />
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <p className="truncate text-sm font-medium text-foreground">{group.name}</p>
+              {installed > 0 ? (
+                <Badge size="sm" variant="success">
+                  {gt`${{ count: installed }} installed`}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="truncate font-mono text-xs text-muted-foreground">
+              {source}
+              <span className="font-sans">
+                {" · "}
+                {pluginCountLabel(group.plugins.length, messages)}
+              </span>
+            </p>
+          </div>
+        </CollapsibleTrigger>
+        {busy ? <Spinner size="sm" tone="muted" /> : null}
         {group.added && !group.builtIn ? (
-          <div className="flex shrink-0 items-center gap-1">
-            {busy ? <Spinner size="sm" tone="muted" /> : null}
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              aria-label={gt`Update marketplace ${{ name: group.name }}`}
-              disabled={controlsDisabled}
-              onClick={() => onAction({ kind: "update-marketplace", marketplace: group.name })}
-            >
-              <T>Update</T>
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost-destructive"
-              aria-label={gt`Remove marketplace ${{ name: group.name }}`}
-              disabled={controlsDisabled}
-              onClick={() =>
-                onConfirmedAction(
-                  { kind: "remove-marketplace", marketplace: group.name },
-                  gt`Remove marketplace "${{ name: group.name }}"? Plugins installed from it may be uninstalled too.`,
-                )
-              }
-            >
-              <T>Remove</T>
-            </Button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Update marketplace ${{ name: group.name }}`}
+                    disabled={controlsDisabled}
+                    onClick={() =>
+                      onAction({ kind: "update-marketplace", marketplace: group.name })
+                    }
+                  />
+                }
+              >
+                <RefreshIcon refreshing={busy} size="xs" />
+              </TooltipTrigger>
+              <TooltipPopup>
+                <T>Update marketplace</T>
+              </TooltipPopup>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Remove marketplace ${{ name: group.name }}`}
+                    disabled={controlsDisabled}
+                    onClick={() =>
+                      onConfirmedAction(
+                        { kind: "remove-marketplace", marketplace: group.name },
+                        gt`Remove marketplace "${{ name: group.name }}"? Plugins installed from it may be uninstalled too.`,
+                      )
+                    }
+                  />
+                }
+              >
+                <Trash2Icon />
+              </TooltipTrigger>
+              <TooltipPopup>
+                <T>Remove marketplace</T>
+              </TooltipPopup>
+            </Tooltip>
           </div>
         ) : null}
       </div>
 
       {error ? (
-        <div className="px-3 sm:px-4">
+        <div className="px-3 pb-3 sm:px-4">
           <PluginsFailureAlert
             view={error.view}
             retrying={busy}
@@ -691,29 +820,31 @@ function MarketplaceBlock({
         </div>
       ) : null}
 
-      {group.plugins.length === 0 ? (
-        <p className="px-3 text-xs text-muted-foreground sm:px-4">
-          <T>No plugins in this marketplace.</T>
-        </p>
-      ) : (
-        <div className="divide-y divide-border/60 border-y border-border/60">
-          {group.plugins.map((plugin) => {
-            const pluginRowTarget = pluginTarget(plugin.id);
-            return (
-              <PluginRow
-                key={plugin.id}
-                plugin={plugin}
-                canChange={canChange}
-                busy={pendingTargets.has(pluginRowTarget)}
-                error={errors.get(pluginRowTarget)}
-                onAction={onAction}
-                onConfirmedAction={onConfirmedAction}
-              />
-            );
-          })}
-        </div>
-      )}
-    </div>
+      <CollapsiblePanel>
+        {group.plugins.length === 0 ? (
+          <p className="border-t px-3 py-3 text-xs text-muted-foreground sm:px-4">
+            <T>No plugins in this marketplace.</T>
+          </p>
+        ) : (
+          <div className="divide-y border-t">
+            {group.plugins.map((plugin) => {
+              const pluginRowTarget = pluginTarget(plugin.id);
+              return (
+                <PluginRow
+                  key={plugin.id}
+                  plugin={plugin}
+                  canChange={canChange}
+                  busy={pendingTargets.has(pluginRowTarget)}
+                  error={errors.get(pluginRowTarget)}
+                  onAction={onAction}
+                  onConfirmedAction={onConfirmedAction}
+                />
+              );
+            })}
+          </div>
+        )}
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -735,25 +866,28 @@ function PluginRow({
   const gt = useGT();
   const controlsDisabled = !canChange || busy;
   return (
-    <div className="grid gap-2 px-3 py-2.5 sm:px-4">
+    <div className="grid gap-2 px-3 py-3 sm:px-4">
       <div className="flex min-w-0 items-start gap-3">
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <PackageIcon className="size-3.5" aria-hidden />
+        </div>
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <p className="truncate text-sm font-medium text-foreground">{plugin.name}</p>
-            {plugin.version ? (
-              <span className="text-xs text-muted-foreground">{plugin.version}</span>
+            {plugin.version && plugin.version !== "unknown" ? (
+              <span className="font-mono text-2xs text-muted-foreground">v{plugin.version}</span>
             ) : null}
-            {plugin.installed ? null : (
+            {plugin.installed && !plugin.enabled ? (
               <Badge size="sm" variant="outline">
-                <T>Not installed</T>
+                <T>Off</T>
               </Badge>
-            )}
+            ) : null}
           </div>
           {plugin.description ? (
             <p className="line-clamp-2 text-xs text-muted-foreground">{plugin.description}</p>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {busy ? <Spinner size="sm" tone="muted" /> : null}
           {plugin.installed ? (
             <>
@@ -765,20 +899,34 @@ function PluginRow({
                   onAction({ kind: "set-plugin-enabled", pluginId: plugin.id, enabled })
                 }
               />
-              <Button
-                size="xs"
-                variant="ghost-destructive"
-                aria-label={gt`Uninstall ${{ name: plugin.name }}`}
-                disabled={controlsDisabled}
-                onClick={() =>
-                  onConfirmedAction(
-                    { kind: "uninstall-plugin", pluginId: plugin.id },
-                    gt`Uninstall "${{ name: plugin.name }}"?`,
-                  )
-                }
-              >
-                <T>Uninstall</T>
-              </Button>
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={gt`More actions for ${{ name: plugin.name }}`}
+                      disabled={controlsDisabled}
+                    />
+                  }
+                >
+                  <EllipsisIcon className="size-3.5" />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem
+                    variant="destructive"
+                    onClick={() =>
+                      onConfirmedAction(
+                        { kind: "uninstall-plugin", pluginId: plugin.id },
+                        gt`Uninstall "${{ name: plugin.name }}"?`,
+                      )
+                    }
+                  >
+                    <Trash2Icon />
+                    <T>Uninstall</T>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
             </>
           ) : (
             <Button
@@ -788,6 +936,7 @@ function PluginRow({
               disabled={controlsDisabled}
               onClick={() => onAction({ kind: "install-plugin", pluginId: plugin.id })}
             >
+              <PlusIcon />
               <T>Install</T>
             </Button>
           )}
@@ -829,41 +978,6 @@ function PluginsFailureAlert({
         </AlertAction>
       ) : null}
     </Alert>
-  );
-}
-
-function InstanceSelect({
-  selection,
-  instances,
-  onSelect,
-}: {
-  readonly selection: PluginsSelection;
-  readonly instances: ReadonlyArray<ServerProvider>;
-  readonly onSelect: (selection: PluginsSelection) => void;
-}) {
-  const gt = useGT();
-  const selected = instances.find((candidate) => candidate.instanceId === selection);
-  return (
-    <Select<string>
-      value={selection}
-      onValueChange={(value) => {
-        if (value === ALL_PROVIDERS) return onSelect(ALL_PROVIDERS);
-        const next = instances.find((candidate) => candidate.instanceId === value);
-        if (next) onSelect(next.instanceId);
-      }}
-    >
-      <SelectTrigger aria-label={gt({ context: "AI provider selector" })`Provider`} size="sm">
-        <SelectValue>{selected ? instanceLabel(selected) : gt`All providers`}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        <SelectItem value={ALL_PROVIDERS}>{gt`All providers`}</SelectItem>
-        {instances.map((candidate) => (
-          <SelectItem key={candidate.instanceId} value={candidate.instanceId}>
-            {instanceLabel(candidate)}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
   );
 }
 

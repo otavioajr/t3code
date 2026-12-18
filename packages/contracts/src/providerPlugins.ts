@@ -7,6 +7,8 @@ const PluginText = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 
 export const ProviderPluginsInput = Schema.Struct({
   instanceId: ProviderInstanceId,
+  /** Wait for a new read from the provider CLI instead of answering with the last one. */
+  fresh: Schema.optional(Schema.Boolean),
 });
 export type ProviderPluginsInput = typeof ProviderPluginsInput.Type;
 
