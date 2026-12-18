@@ -773,6 +773,21 @@ it.layer(
     }),
   );
 
+  it.effect("runs a chat command once and never replays it on attach or a duplicate open", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, { shellResolver: () => "/bin/bash" });
+      const command = "printf '%s' 'one two'\nexit 7";
+      const session = yield* manager.open(openInput({ command }));
+      expect(ptyAdapter.spawnInputs[0]?.args?.slice(-2)).toEqual(["-c", command]);
+      const unsubscribe = yield* manager.attachStream(openInput(), () => Effect.void);
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      const duplicate = yield* Effect.flip(manager.open(openInput({ command })));
+      expect(duplicate._tag).toBe("TerminalProcessChangedError");
+      expect(ptyAdapter.spawnInputs).toHaveLength(1);
+      expect(session.history).toBe("");
+    }),
+  );
+
   it.effect("keeps attach streams live when a terminal id is closed and reopened", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();

@@ -32,28 +32,17 @@ export interface TerminalGrid {
   readonly rows: number;
 }
 
-export interface TerminalSessionState {
+export interface TerminalSessionState extends TerminalBufferState {
   readonly summary: TerminalSummary | null;
+  readonly hasRunningSubprocess: boolean;
+}
+
+export interface TerminalBufferState {
+  readonly exitCode: number | null;
   readonly pid: number | null;
   readonly supportsConditionalWrites: boolean;
   readonly output: TerminalOutputState;
   /** Null when the server predates shared terminal geometry. */
-  readonly grid: TerminalGrid | null;
-  readonly status: TerminalSessionSnapshot["status"] | "closed";
-  readonly error: string | null;
-  readonly hasRunningSubprocess: boolean;
-  readonly updatedAt: string | null;
-  readonly version: number;
-  readonly lifecycleVersion: number;
-  readonly attachGeneration: number;
-  readonly sessionGeneration: string | null;
-  readonly lastSequence: number | null;
-}
-
-export interface TerminalBufferState {
-  readonly pid: number | null;
-  readonly supportsConditionalWrites: boolean;
-  readonly output: TerminalOutputState;
   readonly grid: TerminalGrid | null;
   readonly status: TerminalSessionSnapshot["status"] | "closed";
   readonly error: string | null;
@@ -85,6 +74,7 @@ export function selectRunningSubprocessTerminalIds(
 }
 
 export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({
+  exitCode: null,
   pid: null,
   supportsConditionalWrites: false,
   output: EMPTY_TERMINAL_OUTPUT_STATE,
@@ -100,20 +90,9 @@ export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({
 });
 
 export const EMPTY_TERMINAL_SESSION_STATE = Object.freeze<TerminalSessionState>({
+  ...EMPTY_TERMINAL_BUFFER_STATE,
   summary: null,
-  pid: null,
-  supportsConditionalWrites: false,
-  output: EMPTY_TERMINAL_OUTPUT_STATE,
-  grid: null,
-  status: "closed",
-  error: null,
   hasRunningSubprocess: false,
-  updatedAt: null,
-  version: 0,
-  lifecycleVersion: 0,
-  attachGeneration: 0,
-  sessionGeneration: null,
-  lastSequence: null,
 });
 
 let terminalAttachGeneration = 0;
@@ -140,6 +119,7 @@ function terminalBufferStateFromSnapshot(
   current: TerminalBufferState = EMPTY_TERMINAL_BUFFER_STATE,
 ): TerminalBufferState {
   return {
+    exitCode: snapshot.exitCode,
     pid: snapshot.pid,
     supportsConditionalWrites: snapshot.supportsConditionalWrites === true,
     output: resetOutput(current.output, snapshot, maxBufferBytes),
@@ -176,20 +156,12 @@ export function combineTerminalSessionState(
   buffer: TerminalBufferState,
 ): TerminalSessionState {
   return {
+    ...buffer,
     summary,
-    pid: buffer.pid,
-    supportsConditionalWrites: buffer.supportsConditionalWrites,
-    output: buffer.output,
-    grid: buffer.grid,
+    exitCode: buffer.version > 0 ? buffer.exitCode : (summary?.exitCode ?? null),
     status: buffer.version > 0 ? buffer.status : (summary?.status ?? buffer.status),
-    error: buffer.error,
     hasRunningSubprocess: summary?.hasRunningSubprocess ?? false,
     updatedAt: latestTimestamp(summary?.updatedAt ?? null, buffer.updatedAt),
-    version: buffer.version,
-    lifecycleVersion: buffer.lifecycleVersion,
-    attachGeneration: buffer.attachGeneration,
-    sessionGeneration: buffer.sessionGeneration,
-    lastSequence: buffer.lastSequence,
   };
 }
 
@@ -214,6 +186,7 @@ export function applyTerminalAttachStreamEvent(
           event.snapshot.sequence <= current.lastSequence;
         return {
           ...current,
+          exitCode: event.snapshot.exitCode,
           pid: event.snapshot.pid,
           supportsConditionalWrites: event.snapshot.supportsConditionalWrites === true,
           output:
@@ -276,6 +249,7 @@ export function applyTerminalAttachStreamEvent(
       return {
         ...current,
         status: "exited",
+        exitCode: event.exitCode,
         error: null,
         version: current.version + 1,
       };

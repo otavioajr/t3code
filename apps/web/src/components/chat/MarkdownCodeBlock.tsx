@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
+import { SquareIcon, PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { toHtml } from "hast-util-to-html";
 import React, { use, useEffect, useState, type ReactNode } from "react";
 
@@ -27,6 +27,8 @@ import {
   highlighterLanguageOf,
 } from "./MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useInlineCommand, type CommandTarget } from "./useInlineCommand";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 
 const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
@@ -136,6 +138,7 @@ export function MarkdownCodeBlock({
   fenceTitle,
   theme,
   onRunShellCommand,
+  commandTarget,
   isStreaming,
   viewToggle,
   canWrap = true,
@@ -146,6 +149,7 @@ export function MarkdownCodeBlock({
   language: string;
   fenceTitle: string | null;
   theme: "light" | "dark";
+  commandTarget?: CommandTarget | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
   isStreaming: boolean;
   viewToggle?: ReactNode;
@@ -187,6 +191,12 @@ export function MarkdownCodeBlock({
     // Newlines are allowed: each line runs in order.
     !/[\p{Cc}\p{Cf}]/u.test(code.slice(0, -1).replaceAll("\n", ""));
 
+  const { run, start } = useInlineCommand(canRun ? commandTarget : undefined, command);
+  const runLabel = run?.cancel
+    ? gt`Stop without sending output`
+    : start
+      ? gt`Run and send output to the agent`
+      : gt`Run in terminal`;
   const handleCopy = () => copyToClipboard(code.endsWith("\n") ? code.slice(0, -1) : code);
 
   const copyButton = (
@@ -250,18 +260,19 @@ export function MarkdownCodeBlock({
           ) : null}
           {canRun ? (
             <SharedTooltipTrigger
-              label={gt`Run in terminal`}
+              label={runLabel}
               render={
                 <Button
                   type="button"
                   variant="ghost-muted"
                   size="icon-xs"
-                  onClick={() => onRunShellCommand(command)}
-                  aria-label={gt`Run in terminal`}
+                  disabled={run?.status === "sending"}
+                  onClick={run?.cancel ?? start ?? (() => onRunShellCommand(command))}
+                  aria-label={runLabel}
                 />
               }
             >
-              <PlayIcon className="size-3" />
+              {run?.cancel ? <SquareIcon className="size-3" /> : <PlayIcon className="size-3" />}
             </SharedTooltipTrigger>
           ) : null}
           {viewToggle}
@@ -270,7 +281,75 @@ export function MarkdownCodeBlock({
       }
     >
       {children}
+      {run && commandTarget ? <InlineCommandOutput run={run} target={commandTarget} /> : null}
     </MarkdownCodeBlockFrame>
+  );
+}
+
+function InlineCommandOutput({
+  run,
+  target,
+}: {
+  run: NonNullable<ReturnType<typeof useInlineCommand>["run"]>;
+  target: CommandTarget;
+}) {
+  const gt = useGT();
+  const output = React.useRef<HTMLDivElement>(null);
+  const follow = React.useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follow new output until the reader scrolls up
+  React.useLayoutEffect(() => {
+    const element = output.current;
+    if (element && follow.current) element.scrollTop = element.scrollHeight;
+  });
+  const label = {
+    running: gt`Running…`,
+    sending: gt`Sending…`,
+    sent: gt`Output sent to the agent`,
+    cancelled: gt`Cancelled`,
+    failed: gt`Could not run command`,
+    unsent: gt`Could not send output`,
+  }[run.status];
+  const terminalId = run.terminalId;
+  return (
+    <div className="mt-1 border-t border-border/60 bg-background/40 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <span
+          role="status"
+          className={cn((run.status === "failed" || run.status === "unsent") && "text-destructive")}
+        >
+          {label}
+        </span>
+        {run.exitCode !== null ? (
+          <span
+            className={cn("font-mono", run.exitCode !== 0 && "text-destructive")}
+          >{gt`Exit code ${{ code: run.exitCode }}`}</span>
+        ) : null}
+        {terminalId ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => useRightPanelStore.getState().openTerminal(target.thread, terminalId)}
+          >{gt`Open terminal`}</Button>
+        ) : null}
+      </div>
+      {run.truncated ? (
+        <div className="mt-1 text-muted-foreground">{gt`Earlier output not shown`}</div>
+      ) : null}
+      {run.text ? (
+        <div
+          ref={output}
+          aria-label={gt`Terminal output`}
+          className="mt-1.5 max-h-64 overflow-auto font-mono whitespace-pre-wrap [overflow-wrap:anywhere]"
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            follow.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 8;
+          }}
+        >
+          {run.text}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

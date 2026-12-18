@@ -326,6 +326,7 @@ export interface ShellCandidate {
 }
 
 interface TerminalStartInput {
+  readonly command?: string | undefined;
   readonly cwd: string;
   readonly worktreePath?: string | null;
   readonly cols: number;
@@ -850,6 +851,17 @@ function shellCandidateFromCommand(
     return { shell: command, args: ["-l"] };
   }
   return { shell: command };
+}
+
+function shellCommandArgs(candidate: ShellCandidate, platform: NodeJS.Platform, command: string) {
+  const name = basenameForPlatform(candidate.shell, platform)
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  if (name === "powershell" || name === "pwsh") {
+    return ["-NoLogo", "-Command", POWERSHELL_UTF8_SETUP + "; " + command];
+  }
+  if (platform === "win32" && name === "cmd") return ["/d", "/s", "/c", command];
+  return [...(candidate.args ?? []), "-c", command];
 }
 
 function windowsSystemRoot(env: NodeJS.ProcessEnv): string {
@@ -3419,6 +3431,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     shellCandidates: ReadonlyArray<ShellCandidate>,
     spawnEnv: NodeJS.ProcessEnv,
     session: TerminalSessionState,
+    command: string | undefined,
     index = 0,
     lastError: PtyAdapter.PtySpawnError | Cause.TimeoutError | null = null,
   ): Effect.fn.Return<
@@ -3471,6 +3484,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         shellCandidates,
         spawnEnv,
         session,
+        command,
         index + 1,
         Result.isFailure(lookup)
           ? lookup.failure
@@ -3485,7 +3499,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const launch = yield* agentScope
       .wrap({
         command: lookup.success,
-        args: candidate.args ?? [],
+        args:
+          command === undefined
+            ? (candidate.args ?? [])
+            : shellCommandArgs(candidate, platform, command),
         name: "terminal",
         env: spawnEnv,
         survivesRestart: true,
@@ -3520,6 +3537,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       shellCandidates,
       spawnEnv,
       session,
+      command,
       index + 1,
       Cause.isTimeoutError(lastError) ? lastError : spawnError,
     );
@@ -3619,7 +3637,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 }
               }
             }
-            const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
+            const spawnResult = yield* trySpawn(
+              shellCandidates,
+              terminalEnv,
+              session,
+              input.command,
+            );
             ptyProcess = spawnResult.process;
             startedShell = spawnResult.shellLabel;
 
@@ -4015,13 +4038,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           if (canEvictSession(session)) yield* evictInactiveSessionsIfNeeded();
         }),
     );
+    if (existing && input.command !== undefined) return yield* new TerminalProcessChangedError();
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
-      const inherited = yield* readHistory(input.threadId, terminalId);
+      const inherited =
+        input.command === undefined ? (yield* readHistory(input.threadId, terminalId)).value() : "";
       const history = new BoundedTerminalHistory(
         historyLineLimit,
         neutralizeInheritedHistory(
-          inherited.value(),
+          inherited,
           historyLineLimit,
           Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES),
         ),
@@ -4083,6 +4108,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           startSession(
             session,
             {
+              command: input.command,
               cwd: input.cwd,
               ...(input.worktreePath !== undefined ? { worktreePath: input.worktreePath } : {}),
               cols,

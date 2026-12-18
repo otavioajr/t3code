@@ -559,6 +559,7 @@ describe("terminal session reducers", () => {
       sequence: 7,
     });
     expect(afterExited.lastSequence).toBe(4);
+    expect(afterExited.exitCode).toBe(0);
 
     const afterError = applyTerminalAttachStreamEvent(afterOutput, {
       type: "error",

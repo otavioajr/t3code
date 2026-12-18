@@ -758,6 +758,7 @@ function useChatMarkdownState(
     environmentId: explicitEnvironmentId,
     onTaskListChange,
     isStreaming = false,
+    streamingId,
     previewMarkdownFences = false,
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
@@ -1390,6 +1391,7 @@ function useChatMarkdownState(
     inline,
     mathEnabled,
     isStreaming,
+    streamingId,
     previewMarkdownFences,
     linkTargetPreference,
     markdownFileLinkMetaByHref,
@@ -1430,7 +1432,7 @@ const ChatMarkdownRendererContext = React.createContext<
 >(null!);
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
-const ChatMarkdownTextContext = React.createContext("");
+const ChatMarkdownTextContext = React.createContext({ text: "", offset: 0 });
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1642,7 +1644,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
-    const text = use(ChatMarkdownTextContext);
+    const { text } = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;
@@ -2230,9 +2232,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
       expandMedia,
       isStreaming,
       onRunShellCommand,
+      threadRef,
+      streamingId,
       previewMarkdownFences,
     } = use(ChatMarkdownRendererContext);
-    const text = use(ChatMarkdownTextContext);
+    const { text, offset } = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
@@ -2297,6 +2301,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
         language={language}
         fenceTitle={fenceTitle}
         theme={resolvedTheme}
+        commandTarget={
+          threadRef && streamingId && node?.position?.start.offset !== undefined
+            ? {
+                thread: threadRef,
+                messageId: streamingId,
+                offset: offset + node.position.start.offset,
+              }
+            : undefined
+        }
         onRunShellCommand={
           onRunShellCommand && !isStreaming && isClosedCodeFence(node, text, codeBlock.code)
             ? onRunShellCommand
@@ -2530,7 +2543,7 @@ const MarkdownSource = memo(function MarkdownSource({
   }, [render, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
   return (
-    <ChatMarkdownTextContext value={text}>
+    <ChatMarkdownTextContext value={{ text, offset }}>
       {islandState
         ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
         : render.element(entry)}

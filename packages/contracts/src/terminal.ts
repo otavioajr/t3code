@@ -246,6 +246,8 @@ const TerminalSessionInput = Schema.Struct({
 export type TerminalSessionInput = typeof TerminalSessionInput.Encoded;
 
 export const TerminalOpenInput = Schema.Struct({
+  // Only explicit opens can run a command. Attaching and resuming never replay it.
+  command: Schema.optionalKey(NonBlankString.check(Schema.isMaxLength(65_536))),
   ...TerminalSessionInput.fields,
   cwd: NonBlankString,
   worktreePath: Schema.optional(Schema.NullOr(NonBlankString)),
