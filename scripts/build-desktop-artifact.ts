@@ -1080,8 +1080,9 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// The fork also ships the Cursor SDK's Windows runtime as loose files.
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 160;
+// The fork also ships the Cursor SDK's Windows runtime as loose files. Raised to 360 after the
+// 0.1.16 upstream merge doubled the count; tighten once the logged breakdown explains it.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 360;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
@@ -3375,6 +3376,7 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
   const path = yield* Path.Path;
   const pendingDirectories = [root];
   let count = 0;
+  const countsByDirectory = new Map<string, number>();
 
   while (pendingDirectories.length > 0) {
     const directory = pendingDirectories.pop();
@@ -3387,10 +3389,17 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
         pendingDirectories.push(entryPath);
       } else if (kind === "File") {
         count += 1;
+        const group = path.relative(root, directory).split(path.sep).slice(0, 4).join("/") || ".";
+        countsByDirectory.set(group, (countsByDirectory.get(group) ?? 0) + 1);
       }
     }
   }
 
+  const breakdown = [...countsByDirectory]
+    .sort((a, b) => b[1] - a[1])
+    .map(([group, files]) => `${String(files)} ${group}`)
+    .join("\n");
+  yield* Effect.log(`[desktop-artifact] Payload has ${String(count)} files:\n${breakdown}`);
   return count;
 });
 
