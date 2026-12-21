@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   INITIAL_TERMINAL_OUTPUT_CURSOR,
@@ -21,14 +21,19 @@ import {
 } from "@t3tools/shared/terminalOutput";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { use } from "react";
+import { updateCommandPrompt } from "../../composerDraftStore";
 import { terminalContextRecord } from "../../lib/composerContextRecords";
-import { formatTerminalContextReference } from "../../lib/terminalContext";
+import {
+  formatTerminalContextReference,
+  type TerminalContextDraft,
+} from "../../lib/terminalContext";
 import { newMessageId, randomUUID } from "../../lib/utils";
 import { readProject, readThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { threadEnvironment } from "../../state/threads";
+import { activeCommands, commandDraftReady, takeCommandDraft } from "./inlineCommandDraft";
 
 export interface CommandTarget {
   thread: ScopedThreadRef;
@@ -37,12 +42,17 @@ export interface CommandTarget {
 }
 
 interface CommandRun {
-  status: "running" | "sending" | "sent" | "cancelled" | "failed" | "unsent";
+  status: "running" | "stopping" | "sending" | "sent" | "cancelled" | "failed" | "unsent";
   text: string;
   truncated: boolean;
   exitCode: number | null;
   cancel?: () => void;
   terminalId?: string;
+  message?: string;
+  partial?: "sending" | "sent" | "unsent" | undefined;
+  showHint?: boolean;
+  sendPartial?: () => void;
+  stopAndSend?: () => void;
 }
 
 const available = Atom.family((environmentId: EnvironmentId | null) =>
@@ -80,7 +90,8 @@ export function useInlineCommand(target: CommandTarget | undefined, command: str
   const run = useAtomValue(atom);
   const start =
     target && enabled ? () => execute(registry, atom, target.thread, command) : undefined;
-  return { run, start };
+  const withMessage = useAtomValue(commandDraftReady(target ? scopedThreadKey(target.thread) : ""));
+  return { run, start, withMessage };
 }
 
 function createOutputReader() {
@@ -112,6 +123,7 @@ async function execute(
   if (
     previous?.status === "running" ||
     previous?.status === "sending" ||
+    previous?.status === "stopping" ||
     !registry.get(available(environmentId))
   )
     return;
@@ -127,9 +139,16 @@ async function execute(
   const input = { threadId, terminalId };
   // The click owns this subscription. Virtualizing the row must neither interrupt nor replay it.
   using _mounted = { [Symbol.dispose]: registry.mount(atom) };
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  registry.set(atom, { ...empty, status: "running", cancel });
+  const done = Promise.withResolvers<"exited" | "stopped" | "cancelled" | "failed">();
+  let ended = false;
+  const finish = (reason: Parameters<typeof done.resolve>[0]) => {
+    if (ended) return;
+    ended = true;
+    done.resolve(reason);
+  };
+  const cancel = () => finish("cancelled");
+  let message = takeCommandDraft(registry, ref, terminalId);
+  registry.set(atom, { ...empty, status: "running", cancel, message });
   const opened = await runAtomCommand(registry, terminalEnvironment.open, {
     environmentId,
     input: {
@@ -143,103 +162,188 @@ async function execute(
     },
   });
   if (opened._tag === "Failure") {
-    registry.set(atom, { ...empty, status: "failed" });
+    updateCommandPrompt(ref, terminalId, "restore");
+    registry.set(atom, { ...empty, status: ended ? "cancelled" : "failed" });
     return;
   }
   const generation = opened.value.sessionGeneration;
   const observe = terminalEnvironment.observe({ environmentId, input });
   const outputOf = createOutputReader();
   let latest: ReturnType<typeof outputOf> = empty;
-  let unsubscribe: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const completed = await new Promise<boolean>((resolve) => {
-    if (controller.signal.aborted) return resolve(false);
-    controller.signal.addEventListener("abort", () => resolve(false), { once: true });
-    unsubscribe = registry.subscribe(
-      observe,
-      (result) => {
-        if (result._tag === "Failure") return resolve(false);
-        if (result._tag !== "Success" || !result.value.version) return;
-        const buffer = result.value;
-        if (
-          !generation ||
-          buffer.sessionGeneration !== generation ||
-          buffer.status === "error" ||
-          buffer.status === "closed"
-        )
-          return resolve(false);
-        if (buffer.status === "exited") {
-          latest = outputOf(buffer);
-          resolve(true);
-          return;
-        }
-        if (timer !== undefined) return;
-        timer = setTimeout(() => {
-          timer = undefined;
-          const current = registry.get(observe);
-          if (current._tag !== "Success" || current.value.sessionGeneration !== generation) return;
-          latest = outputOf(current.value);
-          registry.set(atom, { ...latest, status: "running", terminalId, cancel });
-        }, 80);
+  let showHint = false;
+  let partial: CommandRun["partial"];
+  let pending: Promise<void> | undefined;
+  const commands = activeCommands(scopedThreadKey(ref));
+  using _commands = { [Symbol.dispose]: registry.mount(commands) };
+
+  const canSend = () =>
+    readThreadShell(ref)?.projectId === thread.projectId && registry.get(available(environmentId));
+
+  const makeContext = (status: string): TerminalContextDraft => {
+    const text = [
+      "$ " + (command.length > 8192 ? command.slice(0, 8192) + "…" : command),
+      latest.truncated ? "[Earlier output omitted]" : "",
+      latest.text,
+      status,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return {
+      id: randomUUID(),
+      terminalId,
+      threadId,
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- Label in the context record sent to the agent.
+      terminalLabel: "Terminal",
+      createdAt: new Date().toISOString(),
+      lineStart: 1,
+      lineEnd: text.split("\n").length,
+      text,
+    };
+  };
+  const send = async (context: TerminalContextDraft, prompt: string) => {
+    const current = readThreadShell(ref);
+    if (!current || !canSend()) return false;
+    const sent = await runAtomCommand(registry, threadEnvironment.startTurn, {
+      environmentId,
+      input: {
+        threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: [prompt, formatTerminalContextReference(context)].filter(Boolean).join("\n\n"),
+          attachments: [],
+          context: { version: 1, records: [terminalContextRecord(context)] },
+        },
+        runtimeMode: current.runtimeMode,
+        interactionMode: current.interactionMode,
+        dispatchMode: "queue",
       },
-      { immediate: true },
-    );
-  });
-  unsubscribe?.();
+    });
+    return sent._tag === "Success";
+  };
+
+  // Read past the display throttle so the agent gets exactly this session at click time.
+  const readLive = () => {
+    const current = registry.get(observe);
+    if (
+      ended ||
+      !generation ||
+      current._tag !== "Success" ||
+      current.value.sessionGeneration !== generation ||
+      current.value.status !== "running"
+    )
+      return false;
+    latest = outputOf(current.value);
+    return true;
+  };
+  const snapshot = () => (canSend() && readLive() ? makeContext("Still running") : null);
+  const includeDraft = () => {
+    message = takeCommandDraft(registry, ref, terminalId);
+  };
+  const sendPartial = () => {
+    if (partial === "sending") return;
+    const context = snapshot();
+    if (!context) return;
+    includeDraft();
+    if (registry.get(commands).selected === entry) {
+      registry.update(commands, (state) => ({ ...state, selected: null }));
+    }
+    partial = "sending";
+    publish();
+    pending = send(context, message).then((sent) => {
+      message = updateCommandPrompt(ref, terminalId, sent ? "sent" : "restore");
+      partial = sent ? "sent" : "unsent";
+      publish();
+    });
+  };
+  const stopAndSend = () => {
+    if (partial === "sending" || !canSend() || !readLive()) return;
+    includeDraft();
+    finish("stopped");
+  };
+  const publish = () => {
+    if (!ended)
+      registry.set(atom, {
+        ...latest,
+        status: "running",
+        terminalId,
+        cancel,
+        message,
+        sendPartial,
+        stopAndSend,
+        partial,
+        showHint,
+      });
+  };
+  const unsubscribe = registry.subscribe(
+    observe,
+    (result) => {
+      if (ended) return;
+      if (result._tag === "Failure") return finish("failed");
+      if (result._tag !== "Success" || !result.value.version) return;
+      const buffer = result.value;
+      if (
+        !generation ||
+        buffer.sessionGeneration !== generation ||
+        buffer.status === "error" ||
+        buffer.status === "closed"
+      )
+        return finish("failed");
+      if (buffer.status === "exited") {
+        latest = outputOf(buffer);
+        finish("exited");
+        return;
+      }
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (readLive()) publish();
+      }, 80);
+    },
+    { immediate: true },
+  );
+  const hint = setTimeout(() => {
+    showHint = true;
+    publish();
+  }, 30_000);
+  const entry = { terminalId, command, snapshot };
+  if (!ended)
+    registry.update(commands, (state) => ({
+      ...state,
+      commands: [...state.commands, entry],
+    }));
+  const reason = await done.promise;
+  unsubscribe();
   clearTimeout(timer);
-  void runAtomCommand(registry, terminalEnvironment.close, {
+  clearTimeout(hint);
+  registry.update(commands, (state) => ({
+    commands: state.commands.filter((item) => item !== entry),
+    selected: state.selected === entry ? null : state.selected,
+  }));
+  const closing = runAtomCommand(registry, terminalEnvironment.close, {
     environmentId,
     input: { ...input, deleteHistory: true },
   });
-  if (!completed || controller.signal.aborted) {
-    registry.set(atom, { ...latest, status: controller.signal.aborted ? "cancelled" : "failed" });
-    return;
-  }
-  registry.set(atom, { ...latest, status: "sending" });
-  const current = readThreadShell(ref);
-  if (
-    !current ||
-    current.projectId !== thread.projectId ||
-    !registry.get(available(environmentId))
-  ) {
-    registry.set(atom, { ...latest, status: "unsent" });
-    return;
-  }
-  const result = [
-    "$ " + (command.length > 8192 ? command.slice(0, 8192) + "…" : command),
-    latest.truncated ? "[Earlier output omitted]" : "",
-    latest.text,
-    "Exit code " + (latest.exitCode ?? "unknown"),
-  ]
-    .filter(Boolean)
-    .join("\n");
-  const context = {
-    id: terminalId,
-    terminalId,
-    threadId,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- Label in the context record sent to the agent.
-    terminalLabel: "Terminal",
-    createdAt: new Date().toISOString(),
-    lineStart: 1,
-    lineEnd: result.split("\n").length,
-    text: result,
-  };
-  const text = formatTerminalContextReference(context);
-  const sent = await runAtomCommand(registry, threadEnvironment.startTurn, {
-    environmentId,
-    input: {
-      threadId,
-      message: {
-        messageId: newMessageId(),
-        role: "user",
-        text,
-        attachments: [],
-        context: { version: 1, records: [terminalContextRecord(context)] },
-      },
-      runtimeMode: current.runtimeMode,
-      interactionMode: current.interactionMode,
-      dispatchMode: "queue",
-    },
+  // An exit may race the queue acknowledgement. Only the partial owns its claimed text.
+  registry.set(atom, {
+    ...latest,
+    status: reason === "failed" || reason === "cancelled" ? "stopping" : "sending",
   });
-  registry.set(atom, { ...latest, status: sent._tag === "Success" ? "sent" : "unsent" });
+  await pending;
+  if (reason !== "exited" && (await closing)._tag === "Failure") {
+    updateCommandPrompt(ref, terminalId, "restore");
+    registry.set(atom, { ...latest, status: "failed", terminalId });
+    return;
+  }
+  if (reason === "failed" || reason === "cancelled") {
+    updateCommandPrompt(ref, terminalId, "restore");
+    registry.set(atom, { ...latest, status: reason });
+    return;
+  }
+  const status =
+    reason === "stopped" ? "Stopped by user" : "Exit code " + (latest.exitCode ?? "unknown");
+  const sent = await send(makeContext(status), message);
+  updateCommandPrompt(ref, terminalId, sent ? "sent" : "restore");
+  registry.set(atom, { ...latest, status: sent ? "sent" : "unsent" });
 }

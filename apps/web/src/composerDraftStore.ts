@@ -649,6 +649,7 @@ interface ComposerDraftStoreState {
   promotedDraftRedirects: Record<string, ScopedThreadRef>;
   /** Content cleared by a send that is still uploading, saved in place of an empty draft until then. */
   sendingDraftsByThreadKey: Record<string, ComposerThreadDraftState>;
+  commandPromptsByThreadKey: Record<string, Record<string, string>>;
   rewindingThreadKeys: ReadonlySet<string>;
   stickyModelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
   stickyOptionsByModelByProvider: Partial<
@@ -2544,6 +2545,7 @@ export function partializeComposerDraftStoreState(
   const draftKeys = new Set([
     ...Object.keys(state.draftsByThreadKey),
     ...Object.keys(state.sendingDraftsByThreadKey),
+    ...Object.keys(state.commandPromptsByThreadKey),
   ]);
   for (const threadKey of draftKeys) {
     if (threadKey.length === 0) {
@@ -2552,10 +2554,18 @@ export function partializeComposerDraftStoreState(
     const live = state.draftsByThreadKey[threadKey];
     const sending = state.sendingDraftsByThreadKey[threadKey];
     // A reload before the upload finishes would otherwise lose the message the server never got.
-    const draft =
+    const content =
       sending && !composerDraftHasUserContent(live)
         ? { ...(live ?? sending), ...composerDraftContent(sending) }
         : live;
+    // Play runs don't survive reload. Recover their unsent text ahead of any newer edits.
+    const reserved = state.commandPromptsByThreadKey[threadKey];
+    const draft = reserved
+      ? {
+          ...(content ?? createEmptyThreadDraft()),
+          prompt: [...Object.values(reserved), content?.prompt].filter(Boolean).join("\n\n"),
+        }
+      : content;
     if (!draft) continue;
     if (state.draftThreadsByThreadKey[threadKey] !== undefined && !keptSessionKeys.has(threadKey)) {
       continue;
@@ -3037,6 +3047,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         backgroundSubmissionThreadKeys: {},
         promotedDraftRedirects: {},
         sendingDraftsByThreadKey: {},
+        commandPromptsByThreadKey: {},
         rewindingThreadKeys: new Set<string>(),
         stickyModelSelectionByProvider: {},
         stickyOptionsByModelByProvider: {},
@@ -3469,11 +3480,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               state.logicalProjectDraftThreadKeyByLogicalProjectKey,
             ).includes(threadKey);
             const hasComposerDraft = state.draftsByThreadKey[threadKey] !== undefined;
-            if (!hasDraftThread && !hasLogicalProjectMapping && !hasComposerDraft) {
+            const { [threadKey]: pending, ...commandPromptsByThreadKey } =
+              state.commandPromptsByThreadKey;
+            if (!hasDraftThread && !hasLogicalProjectMapping && !hasComposerDraft && !pending) {
               return state;
             }
             if (hasComposerDraft) composerDraftClearedKeys.add(threadKey);
-            return removeDraftThreadReferences(state, threadKey);
+            return { ...removeDraftThreadReferences(state, threadKey), commandPromptsByThreadKey };
           });
         },
         setStickyModelSelection: (modelSelection) => {
@@ -4902,6 +4915,41 @@ composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.
 
 export const useComposerDraftStore = composerDraftStore;
 
+export function updateCommandPrompt(
+  ref: ScopedThreadRef,
+  terminalId: string,
+  action: "reserve" | "sent" | "restore",
+): string {
+  const key = scopedThreadKey(ref);
+  const state = composerDraftStore.getState();
+  const draft = state.draftsByThreadKey[key];
+  const reserved = { ...state.commandPromptsByThreadKey[key] };
+  const message = reserved[terminalId] ?? "";
+  const draftsByThreadKey = { ...state.draftsByThreadKey };
+  if (action === "reserve") {
+    if (!draft?.prompt.trim() || composerDraftHasNonPromptContent(draft)) return message;
+    reserved[terminalId] = [message, draft.prompt].filter(Boolean).join("\n\n");
+    forgetComposerDraftEditorState(key);
+    const cleared = { ...draft, prompt: "" };
+    if (shouldRemoveDraft(cleared)) delete draftsByThreadKey[key];
+    else draftsByThreadKey[key] = cleared;
+  } else {
+    if (!message) return "";
+    delete reserved[terminalId];
+    if (action === "restore") {
+      draftsByThreadKey[key] = {
+        ...(draft ?? createEmptyThreadDraft()),
+        prompt: [message, draft?.prompt].filter(Boolean).join("\n\n"),
+      };
+    }
+  }
+  const commandPromptsByThreadKey = { ...state.commandPromptsByThreadKey };
+  if (Object.keys(reserved).length) commandPromptsByThreadKey[key] = reserved;
+  else delete commandPromptsByThreadKey[key];
+  composerDraftStore.setState({ draftsByThreadKey, commandPromptsByThreadKey });
+  return reserved[terminalId] ?? "";
+}
+
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
@@ -4999,6 +5047,7 @@ export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): vo
     for (const threadKey of [
       ...Object.keys(state.draftsByThreadKey),
       ...Object.keys(state.sendingDraftsByThreadKey),
+      ...Object.keys(state.commandPromptsByThreadKey),
     ]) {
       if (draftKeyBelongsToEnvironment(threadKey, environmentId)) {
         removedThreadKeys.add(threadKey);
@@ -5053,6 +5102,11 @@ export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): vo
     return {
       draftsByThreadKey: nextDrafts,
       sendingDraftsByThreadKey: nextSendingDrafts,
+      commandPromptsByThreadKey: Object.fromEntries(
+        Object.entries(state.commandPromptsByThreadKey).filter(
+          ([key]) => !removedThreadKeys.has(key),
+        ),
+      ),
       draftThreadsByThreadKey: nextDraftThreads,
       logicalProjectDraftThreadKeyByLogicalProjectKey: nextLogicalMappings,
       backgroundSubmissionThreadKeys: nextBackgroundSubmissionThreadKeys,

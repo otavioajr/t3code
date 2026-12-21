@@ -164,6 +164,7 @@ import {
 import { ComposerBanner } from "./ComposerBanner";
 import { ReadAloudBar } from "./ReadAloudBar";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
+import { InlineCommandComposer } from "./InlineCommandComposer";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
 import {
@@ -5112,6 +5113,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onRemove={onRemoveEditingQueuedAttachment}
                   />
                 )}
+                {!activePendingProgress &&
+                  !isEditingQueuedMessage &&
+                  typeof composerDraftTarget !== "string" && (
+                    <InlineCommandComposer
+                      thread={composerDraftTarget}
+                      ready={
+                        canInsertComposerText &&
+                        !submissionBlocked &&
+                        !isSendBusy &&
+                        !composerSendHeld &&
+                        !keys.length &&
+                        !composerDraftHasNonPromptContent(composerDraft) &&
+                        !!prompt.trim() &&
+                        !prompt.trimStart().startsWith("/") &&
+                        !pastedSecretReferenceFiles(prompt).length
+                      }
+                    />
+                  )}
                 {composerAttachmentMediaRow}
                 {composerAttachmentFileList}
               </div>

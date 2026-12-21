@@ -81,6 +81,7 @@ import {
   partializeComposerDraftStoreState,
   queuedRunEditDraftId,
   useComposerDraftStore,
+  updateCommandPrompt,
   DraftId,
 } from "./composerDraftStore";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
@@ -157,6 +158,7 @@ function makeTerminalContext(input: {
 function resetComposerDraftStore() {
   useComposerDraftStore.setState({
     rewindingThreadKeys: new Set(),
+    commandPromptsByThreadKey: {},
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
     logicalProjectDraftThreadKeyByLogicalProjectKey: {},
@@ -435,6 +437,29 @@ describe("composerDraftStore terminal contexts", () => {
       stickyModelSelectionByProvider: {},
       stickyActiveProvider: null,
     });
+  });
+
+  it("recovers pending Play messages on reload and only releases the one that was sent", () => {
+    const store = useComposerDraftStore.getState();
+    const saved = () =>
+      partializeComposerDraftStoreState(useComposerDraftStore.getState()).draftsByThreadKey[
+        scopedThreadKey(threadRef)
+      ]?.prompt;
+
+    store.setPrompt(threadRef, "first");
+    updateCommandPrompt(threadRef, "logs", "reserve");
+    expect(saved()).toBe("first");
+    store.setPrompt(threadRef, "second");
+    updateCommandPrompt(threadRef, "build", "reserve");
+    store.setPrompt(threadRef, "later");
+    expect(store.getComposerDraft(threadRef)?.prompt).toBe("later");
+    expect(saved()).toBe("first\n\nsecond\n\nlater");
+
+    updateCommandPrompt(threadRef, "build", "sent");
+    expect(saved()).toBe("first\n\nlater");
+    updateCommandPrompt(threadRef, "logs", "restore");
+    expect(store.getComposerDraft(threadRef)?.prompt).toBe("first\n\nlater");
+    expect(saved()).toBe("first\n\nlater");
   });
 
   it("keeps two selections of the same terminal rows that hold different text", () => {

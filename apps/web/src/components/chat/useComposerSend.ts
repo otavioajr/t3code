@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
+import { activeCommands } from "./inlineCommandDraft";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -105,6 +106,7 @@ import {
   copyableAttachmentContextRecord,
   previewAnnotationContextReference,
   responseContextReference,
+  terminalContextReference,
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -602,6 +604,19 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    const commands = activeCommands(routeThreadKey);
+    const selectedCommand =
+      !directAnnotation && !detachedOverride && !startsSideChat && !queuedRunEdit.isEditing
+        ? appAtomRegistry.get(commands).selected
+        : null;
+    const commandOutput = selectedCommand?.snapshot();
+    if (selectedCommand && !commandOutput) {
+      setThreadError(
+        activeThread.id,
+        m(msg("Terminal output is unavailable. Review your message and send again.")),
+      );
+      return;
+    }
     const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);
     if (heldForImages) {
       if ((await heldForImages).status === "cancelled") return;
@@ -838,7 +853,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const {
       images: sendContextImages,
       files: composerFiles,
-      terminalContexts: composerTerminalContexts,
+      terminalContexts: draftTerminalContexts,
       previewAnnotations: sendContextPreviewAnnotations,
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
@@ -850,6 +865,9 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedModelSelection: ctxSelectedModelSelection,
       consultAdvisor: sendConsultAdvisor,
     } = sendCtx;
+    const composerTerminalContexts = commandOutput
+      ? [...draftTerminalContexts, commandOutput]
+      : draftTerminalContexts;
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
         images: sendContextImages,
@@ -866,7 +884,12 @@ export function useComposerSend(input: ComposerSendInput) {
       : promptAtSend;
     const replyTo =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
-    const promptForSend = withReplyReference(draftPrompt, replyTo);
+    const promptForSend = withReplyReference(
+      commandOutput
+        ? ensureInlineContextReferences(draftPrompt, [terminalContextReference(commandOutput)])
+        : draftPrompt,
+      replyTo,
+    );
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
@@ -1562,6 +1585,9 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
+    if (selectedCommand && appAtomRegistry.get(commands).selected === selectedCommand) {
+      appAtomRegistry.update(commands, (state) => ({ ...state, selected: null }));
+    }
     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
     // The prompt ref, cursor, and advisor toggle belong to the thread on screen, which may no longer be this one.
     if (currentRouteThreadKeyRef.current === routeThreadKey) {

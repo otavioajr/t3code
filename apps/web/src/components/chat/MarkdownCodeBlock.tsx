@@ -191,11 +191,13 @@ export function MarkdownCodeBlock({
     // Newlines are allowed: each line runs in order.
     !/[\p{Cc}\p{Cf}]/u.test(code.slice(0, -1).replaceAll("\n", ""));
 
-  const { run, start } = useInlineCommand(canRun ? commandTarget : undefined, command);
+  const { run, start, withMessage } = useInlineCommand(canRun ? commandTarget : undefined, command);
   const runLabel = run?.cancel
     ? gt`Stop without sending output`
     : start
-      ? gt`Run and send output to the agent`
+      ? withMessage
+        ? gt`Run and send message with output`
+        : gt`Run and send output to the agent`
       : gt`Run in terminal`;
   const handleCopy = () => copyToClipboard(code.endsWith("\n") ? code.slice(0, -1) : code);
 
@@ -266,7 +268,7 @@ export function MarkdownCodeBlock({
                   type="button"
                   variant="ghost-muted"
                   size="icon-xs"
-                  disabled={run?.status === "sending"}
+                  disabled={run?.status === "sending" || run?.status === "stopping"}
                   onClick={run?.cancel ?? start ?? (() => onRunShellCommand(command))}
                   aria-label={runLabel}
                 />
@@ -281,7 +283,9 @@ export function MarkdownCodeBlock({
       }
     >
       {children}
-      {run && commandTarget ? <InlineCommandOutput run={run} target={commandTarget} /> : null}
+      {run && commandTarget ? (
+        <InlineCommandOutput run={run} target={commandTarget} withMessage={withMessage} />
+      ) : null}
     </MarkdownCodeBlockFrame>
   );
 }
@@ -289,7 +293,9 @@ export function MarkdownCodeBlock({
 function InlineCommandOutput({
   run,
   target,
+  withMessage,
 }: {
+  withMessage: boolean;
   run: NonNullable<ReturnType<typeof useInlineCommand>["run"]>;
   target: CommandTarget;
 }) {
@@ -302,11 +308,19 @@ function InlineCommandOutput({
     if (element && follow.current) element.scrollTop = element.scrollHeight;
   });
   const label = {
-    running: gt`Running…`,
+    running:
+      run.partial === "sending"
+        ? gt`Sending…`
+        : run.partial === "unsent"
+          ? gt`Could not send output`
+          : run.partial === "sent"
+            ? gt`Partial output sent · Still running`
+            : gt`Running…`,
+    stopping: gt`Stopping…`,
     sending: gt`Sending…`,
     sent: gt`Output sent to the agent`,
     cancelled: gt`Cancelled`,
-    failed: gt`Could not run command`,
+    failed: run.terminalId ? gt`Failed to stop background work.` : gt`Could not run command`,
     unsent: gt`Could not send output`,
   }[run.status];
   const terminalId = run.terminalId;
@@ -315,7 +329,10 @@ function InlineCommandOutput({
       <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
         <span
           role="status"
-          className={cn((run.status === "failed" || run.status === "unsent") && "text-destructive")}
+          className={cn(
+            (run.status === "failed" || run.status === "unsent" || run.partial === "unsent") &&
+              "text-destructive",
+          )}
         >
           {label}
         </span>
@@ -333,6 +350,17 @@ function InlineCommandOutput({
           >{gt`Open terminal`}</Button>
         ) : null}
       </div>
+      {run.message ? (
+        <div className="mt-1.5 mb-2 flex flex-col gap-0.5 border-l-2 border-border pl-2">
+          <span className="text-muted-foreground">{gt`Message with output`}</span>
+          <span
+            className="max-h-16 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]"
+            dir="auto"
+          >
+            {run.message}
+          </span>
+        </div>
+      ) : null}
       {run.truncated ? (
         <div className="mt-1 text-muted-foreground">{gt`Earlier output not shown`}</div>
       ) : null}
@@ -348,6 +376,34 @@ function InlineCommandOutput({
         >
           {run.text}
         </div>
+      ) : null}
+      {run.sendPartial && run.stopAndSend ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={run.partial === "sending"}
+            onClick={run.sendPartial}
+          >
+            {gt`Send partial output`}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={run.partial === "sending"}
+            onClick={run.stopAndSend}
+          >
+            {gt`Stop and send`}
+          </Button>
+          {withMessage ? (
+            <span className="text-muted-foreground">{gt`Includes your draft`}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {run.showHint && !run.partial ? (
+        <p className="mt-1 text-muted-foreground">{gt`You can send the output so far without stopping the command.`}</p>
       ) : null}
     </div>
   );
