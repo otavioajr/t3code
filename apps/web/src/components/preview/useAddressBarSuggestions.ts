@@ -1,4 +1,4 @@
-import type { BrowserHistorySuggestion } from "@t3tools/contracts";
+import type { BrowserHistorySuggestion } from "@t3tools/contracts/browserImport";
 import { useEffect, useState } from "react";
 
 import type { BrowserHistoryEntry } from "~/browserHistoryStore";

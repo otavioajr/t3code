@@ -12,19 +12,15 @@ import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useProjects, useServerConfigs } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
-import type {
-  ContextMenuItem,
-  EnvironmentId,
-  IssueTrackerKind,
-  PreviewSessionSnapshot,
-  ProjectId,
-  PullRequestState,
-  ResolvedKeybindingsConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import type { PullRequestState } from "@t3tools/contracts/pullRequest";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import {
@@ -34,7 +30,6 @@ import {
   type DragMoveEvent,
   DragOverlay,
   type DragStartEvent,
-  PointerSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -75,6 +70,7 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -134,6 +130,7 @@ import { preventThumbButtonFocus, takeThumbButtonNavigation } from "./preview/th
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
+import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
@@ -222,7 +219,10 @@ export interface RightPanelTabsProps {
 export interface RightPanelGroupsProps {
   layout: RightPanelLayout;
   maximizedGroupId: string | null;
-  renderSurface: (surface: RightPanelSurface) => ReactNode;
+  renderSurface: (
+    surface: RightPanelSurface,
+    surfaces: ReadonlyArray<RightPanelSurface>,
+  ) => ReactNode;
   onFocusGroup: (groupId: string) => void;
   onMoveSurfaceTo: (surfaceId: string, target: RightPanelDropTarget) => void;
   onResizeColumns: (sizes: readonly number[]) => void;
@@ -261,6 +261,7 @@ const SURFACE_DISABLED_REASONS = {
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   "dialog-popup",
+  "media-dialog-popup",
   "alert-dialog-popup",
   "command-dialog-popup",
   "menu-popup",
@@ -1021,6 +1022,16 @@ function SortableTabList(props: { surfaceIds: readonly string[]; children: React
   );
 }
 
+// `touchNone` keeps the same start distance for a finger as for a mouse.
+const TAB_SENSOR_OPTIONS = {
+  distance: 6,
+  touchNone: true,
+  ignoreLoneMove: true,
+  commitReleasePosition: true,
+  onAttach: () => {},
+  onFinish: () => {},
+};
+
 export type RightPanelDropZone = "left" | "right" | "top" | "bottom" | "center" | "tabs";
 
 export interface RightPanelDropIndicator {
@@ -1189,39 +1200,42 @@ function RightPanelTab(
         ) : null}
       </PanelTabCloseButton>
       {audio === "none" || !audioRuntimeTabId ? null : (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                className="cursor-pointer flex size-4 shrink-0 items-center justify-center rounded-sm hover:bg-muted"
-                aria-label={audio === "muted" ? gt`Unmute ${{ title }}` : gt`Mute ${{ title }}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void previewBridge
-                    ?.setAudioMuted(audioRuntimeTabId, audio !== "muted")
-                    .catch(() => undefined);
-                }}
-              >
-                {audio === "muted" ? (
-                  <VolumeOffIcon className="size-3" />
-                ) : (
-                  <Volume2Icon className="size-3" />
-                )}
-              </button>
-            }
-          />
-          <TooltipPopup>{audio === "muted" ? gt`Unmute tab` : gt`Mute tab`}</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={
+            <button
+              type="button"
+              className="cursor-pointer flex size-4 shrink-0 items-center justify-center rounded-sm hover:bg-muted"
+              aria-label={audio === "muted" ? gt`Unmute ${{ title }}` : gt`Mute ${{ title }}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void previewBridge
+                  ?.setAudioMuted(audioRuntimeTabId, audio !== "muted")
+                  .catch(() => undefined);
+              }}
+            >
+              {audio === "muted" ? (
+                <VolumeOffIcon className="size-3" />
+              ) : (
+                <Volume2Icon className="size-3" />
+              )}
+            </button>
+          }
+          label={audio === "muted" ? gt`Unmute tab` : gt`Mute tab`}
+        />
       )}
       {props.renaming ? (
         <input
           aria-label={surface.kind === "terminal" ? gt`Terminal tab name` : gt`Device tab name`}
+          dir={textDirection(title) ?? "auto"}
           className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
           defaultValue={title}
           ref={(element) => {
             element?.focus();
             element?.select();
+          }}
+          onInput={(event) => {
+            event.currentTarget.dir = textDirection(event.currentTarget.value) ?? "auto";
           }}
           onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -1259,7 +1273,11 @@ function RightPanelTab(
               >
                 <span
                   className={cn("truncate", isPreviewFileSurface(surface) && "italic")}
-                  dir={sideChatTitle === null ? undefined : textDirection(title)}
+                  dir={
+                    sideChatTitle === null && surface.kind !== "device"
+                      ? "auto"
+                      : textDirection(title)
+                  }
                 >
                   {title}
                 </span>
@@ -1294,7 +1312,7 @@ function RightPanelTab(
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "cursor-pointer group/tab relative isolate flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "cursor-pointer group/tab relative isolate flex h-6 touch-none max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
@@ -1603,7 +1621,7 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
     }),
   };
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(useSensor(SidebarPointerSensor, TAB_SENSOR_OPTIONS));
   const pointerOf = (event: DragMoveEvent | DragEndEvent) => {
     const activator = event.activatorEvent;
     if (!(activator instanceof PointerEvent || activator instanceof MouseEvent)) return null;
@@ -1651,14 +1669,22 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
     setDropIndicator(null);
     setBrowserSurfacesSuppressed(false);
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an unmount mid-drag must give native browser views back
-  useEffect(() => () => setBrowserSurfacesSuppressed(false), []);
+  const mounted = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the document's pointer sensor can outlive the panel and its native browser views
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      setBrowserSurfacesSuppressed(false);
+    };
+  }, []);
   const handleDragStart = (event: DragStartEvent) => {
+    if (!mounted.current) return;
     setDragging(String(event.active.id));
     if (groups) setBrowserSurfacesSuppressed(true);
   };
   const handleDragMove = (event: DragMoveEvent) => {
-    if (!groups) return;
+    if (!groups || !mounted.current) return;
     const point = pointerOf(event);
     const next = point
       ? indicatorAt(String(event.active.id), point, event.over ? String(event.over.id) : null)
@@ -1672,6 +1698,7 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
     );
   };
   const handleDragEnd = (event: DragEndEvent) => {
+    if (!mounted.current) return;
     const surfaceId = String(event.active.id);
     const indicator = dropIndicator;
     endDrag();
@@ -1756,7 +1783,7 @@ export function RightPanelTabs({ ref, ...rawProps }: RightPanelTabsProps) {
       >
         {groups && groupId !== null
           ? activeSurface
-            ? groups.renderSurface(activeSurface)
+            ? groups.renderSurface(activeSurface, entry.surfaces)
             : null
           : entry.activeSurfaceId === null
             ? null
@@ -2584,7 +2611,7 @@ function DeviceTabTooltip(props: {
   const host = target ? state.hosts.find((entry) => entry.id === target.hostId) : undefined;
   return (
     <div className="flex flex-col gap-0.5">
-      <span>{props.title}</span>
+      <span dir={textDirection(props.title)}>{props.title}</span>
       {target ? (
         <span className="text-muted-foreground">
           {host?.label ?? gt`Device host`} ·{" "}

@@ -1,11 +1,9 @@
+import { AuthProvidersManageScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  AuthProvidersManageScope,
-  EnvironmentAuthorizationError,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderPluginsError,
   type ProviderPluginsSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPlugins";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 

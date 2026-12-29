@@ -2,10 +2,10 @@ import {
   BROWSER_EXTENSION_FAILURE_COPY,
   BrowserExtensionFailureReason,
   type BrowserExtension,
-  type BrowserImportSource,
   type BrowserInstalledExtension,
   type BrowserInstalledExtensionsInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserExtensions";
+import { type BrowserImportSource } from "@t3tools/contracts/browserImport";
 import { getMessages, msg, T, useGT } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { PlusIcon, Trash2Icon } from "lucide-react";

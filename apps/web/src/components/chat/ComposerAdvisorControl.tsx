@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 import { LightbulbIcon } from "lucide-react";
@@ -73,7 +70,7 @@ export const ComposerAdvisorControl = memo(function ComposerAdvisorControl(props
             modelOptionsByInstance={props.modelOptionsByInstance}
             size="xs"
             compact
-            triggerAriaLabel={gt`Advisor model for this thread`}
+            settingLabel={gt`Advisor model for this thread`}
             {...(props.getModelDisabledReason
               ? { getModelDisabledReason: props.getModelDisabledReason }
               : {})}

@@ -8,7 +8,7 @@ import {
   type BrowserExtensionSetEnabledInput,
   type BrowserInstalledExtension,
   type BrowserInstalledExtensionsInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserExtensions";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

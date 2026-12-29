@@ -213,12 +213,14 @@ export function PreviewChromeRow({
                       if (event.nativeEvent.isComposing || event.keyCode === 229) {
                         // A trusted Enter would still submit the form implicitly.
                         if (event.key === "Enter") event.preventDefault();
+                        if (event.key === "Escape") event.stopPropagation();
                         return;
                       }
                       // Enter on a highlighted suggestion opens that suggestion instead.
                       if (event.key === "Enter" && !suggestionHighlightedRef.current) submit(event);
                       if (event.key === "Escape") {
                         event.preventDefault();
+                        event.stopPropagation();
                         setDraft(url);
                         inputRef.current?.blur();
                       }
@@ -293,8 +295,11 @@ export function PreviewChromeRow({
               <Button
                 variant={pickActive ? "secondary" : "ghost"}
                 size="icon-xs"
-                onClick={onPickElement}
-                disabled={pickDisabled}
+                onClick={pickDisabled ? undefined : onPickElement}
+                aria-disabled={pickDisabled || undefined}
+                aria-description={
+                  pickDisabled && pickDisabledReason ? pickDisabledReason : undefined
+                }
                 aria-label={pickActive ? gt`Cancel annotation` : gt`Annotate preview`}
                 aria-pressed={pickActive ? "true" : "false"}
                 type="button"

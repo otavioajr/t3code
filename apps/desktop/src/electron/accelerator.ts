@@ -1,4 +1,4 @@
-import type { KeybindingShortcut } from "@t3tools/contracts";
+import type { KeybindingShortcut } from "@t3tools/contracts/keybindings";
 
 // Keybindings store lowercase names (`arrowup`, `escape`). Snapshot chords use
 // the same fields with Electron's own spelling (`ArrowUp`). Both must become

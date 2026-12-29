@@ -15,14 +15,13 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ProviderDriverKind,
-  type EnvironmentId,
-  type ProviderInstanceId,
   type ProviderPlugin,
   type ProviderPluginsSnapshot,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPlugins";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

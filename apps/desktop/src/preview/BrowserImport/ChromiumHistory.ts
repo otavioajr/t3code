@@ -1,4 +1,4 @@
-import type { BrowserHistorySuggestion } from "@t3tools/contracts";
+import type { BrowserHistorySuggestion } from "@t3tools/contracts/browserImport";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

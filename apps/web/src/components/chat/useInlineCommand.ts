@@ -10,16 +10,17 @@ import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,
   terminalOutputPlainText,
 } from "@t3tools/shared/terminalOutput";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { use } from "react";
 import { updateCommandPrompt } from "../../composerDraftStore";
 import { terminalContextRecord } from "../../lib/composerContextRecords";

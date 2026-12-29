@@ -1,4 +1,4 @@
-import type { SplitViewKeybindingCommand } from "@t3tools/contracts";
+import type { SplitViewKeybindingCommand } from "@t3tools/contracts/keybindings";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, useGT, useMessages } from "gt-react";
 import { Columns2Icon, XIcon } from "lucide-react";

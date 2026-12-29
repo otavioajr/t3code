@@ -1,12 +1,8 @@
 // Drives each provider's own plugin CLI (`claude plugin`, `codex plugin`) so the agent, the CLI,
 // and T3 Code agree on what is installed. Codex has no enable verb, so that goes through its
 // app-server config write. Grok loads Claude's plugins and reports them via `grok inspect`.
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ClaudeSettings,
-  CodexSettings,
-  makeBinaryPathSetting,
-  ProviderDriverKind,
-  type ProviderInstanceId,
   type ProviderPlugin,
   type ProviderPluginInput,
   type ProviderPluginMarketplace,
@@ -17,7 +13,8 @@ import {
   type ProviderPluginsMarketplaceInput,
   type ProviderPluginSetEnabledInput,
   type ProviderPluginsSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPlugins";
+import { ClaudeSettings, CodexSettings, makeBinaryPathSetting } from "@t3tools/contracts/settings";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
@@ -27,7 +24,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 

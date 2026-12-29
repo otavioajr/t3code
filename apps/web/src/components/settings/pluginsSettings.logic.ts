@@ -1,10 +1,10 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  EnvironmentAuthorizationError,
   ProviderPluginsError,
   type ProviderPlugin,
   type ProviderPluginsSnapshot,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPlugins";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural } from "gt-react";
 

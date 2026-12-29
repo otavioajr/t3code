@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 
@@ -39,7 +39,7 @@ function SubagentModelRow({
     (environment ? providersByEnvironment.get(environment.environmentId) : undefined) ??
     EMPTY_SERVER_PROVIDERS;
   const entries = providerInstanceEntriesFor(providers, settings, target?.projectId ?? null);
-  const scopedDisabledReason = useScopedModelDisabledReason(settings, entries);
+  const scopedDisabledReason = useScopedModelDisabledReason(settingKey, settings, entries);
   const disabledReason = (instanceId: ProviderInstanceId, model: string) => {
     const entry = entries.find((entry) => entry.instanceId === instanceId);
     // Available registry instances own a V2 orchestration adapter. Unavailable
@@ -101,7 +101,7 @@ function SubagentModelRow({
               instanceEntries={entries}
               modelOptionsByInstance={pickerOptions}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-              triggerAriaLabel={kind === "Explorer" ? gt`Explorer model` : gt`Execution model`}
+              settingLabel={kind === "Explorer" ? gt`Explorer model` : gt`Execution model`}
               {...(mixed ? { triggerLabel: gt`Mixed` } : {})}
               getModelDisabledReason={disabledReason}
               onInstanceModelChange={(instanceId, model) => {

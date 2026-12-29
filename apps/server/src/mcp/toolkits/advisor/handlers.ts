@@ -1,5 +1,6 @@
-import { type ModelSelection, OrchestratorMcpFailure } from "@t3tools/contracts";
-import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
