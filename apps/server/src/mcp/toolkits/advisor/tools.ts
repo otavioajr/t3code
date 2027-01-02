@@ -14,7 +14,7 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as TextGeneration from "../../../textGeneration/TextGeneration.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
-const CONSULT_ADVISOR_TOOL_NAME = "consult_advisor";
+export const CONSULT_ADVISOR_TOOL_NAME = "consult_advisor";
 
 const ConsultAdvisorTool = Tool.make(CONSULT_ADVISOR_TOOL_NAME, {
   description:

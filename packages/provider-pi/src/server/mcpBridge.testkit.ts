@@ -70,6 +70,7 @@ export async function loadMcpBridge(
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
     readonly agentRules?: string;
+    readonly captain?: boolean;
     readonly inputSchema?: Record<string, unknown>;
   } = {},
 ) {
@@ -111,6 +112,7 @@ export async function loadMcpBridge(
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
         T3_AGENT_RULES: options.agentRules,
+        T3_CAPTAIN: options.captain ? "1" : undefined,
       },
     },
     AbortSignal,

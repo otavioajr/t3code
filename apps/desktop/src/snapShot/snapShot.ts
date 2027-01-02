@@ -404,7 +404,7 @@ export async function accessibleWindowElementTree(
 
   const visit = async (
     current: AccessibilityElement,
-    required: boolean,
+    parent: MutableAccessibilityNode | undefined,
     depth: number,
   ): Promise<MutableAccessibilityNode | undefined> => {
     if (!shouldContinue()) {
@@ -415,10 +415,11 @@ export async function accessibleWindowElementTree(
       truncated = true;
       return undefined;
     }
+    const isRoot = parent === undefined;
     const elementBounds = safeProperty(() => current.bounds);
-    if (required && elementBounds) rootBounds = elementBounds;
+    if (isRoot && elementBounds) rootBounds = elementBounds;
     if (
-      !required &&
+      !isRoot &&
       elementBounds !== null &&
       elementBounds !== undefined &&
       (Math.abs(elementBounds.x - rootBounds.x) > 2 || Math.abs(elementBounds.y - rootBounds.y) > 2)
@@ -430,7 +431,7 @@ export async function accessibleWindowElementTree(
       elementBounds,
       sourceBounds,
       imageSize,
-      required,
+      isRoot,
       options.locationsReliable !== false,
       () => {
         truncated = true;
@@ -438,7 +439,8 @@ export async function accessibleWindowElementTree(
     );
     nodes += 1;
     root ??= node;
-    if (!required) {
+    if (parent) {
+      parent.children.push(node);
       for (const { line, start, end } of edgeSliverLines(elementBounds)) {
         const slivers = edgeSlivers.get(line) ?? [];
         for (const other of slivers) {
@@ -471,16 +473,13 @@ export async function accessibleWindowElementTree(
     }
     ancestors.add(node);
     for (const child of children) {
-      const childNode = await visit(child, false, depth + 1);
-      if (!childNode) break;
-      node.children.push(childNode);
-      options.onProgress?.(root, true, descendantLocationsReliable());
+      if (!(await visit(child, node, depth + 1))) break;
     }
     ancestors.delete(node);
     return node;
   };
 
-  const completedRoot = await visit(element, true, 0);
+  const completedRoot = await visit(element, undefined, 0);
   if (!completedRoot) return undefined;
   const locationsReliable = descendantLocationsReliable();
   const compacted = compactAccessibilityTree(completedRoot, {

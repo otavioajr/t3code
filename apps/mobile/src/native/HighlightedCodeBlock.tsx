@@ -1,5 +1,5 @@
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text } from "react-native";
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 
@@ -44,6 +44,8 @@ const CODE_MENU_ACTIONS = [
 /** A fence in a language enriched-markdown cannot colour, drawn like its native block. */
 export function HighlightedCodeBlock(props: {
   readonly code: string;
+  readonly commandButton?: ReactNode;
+  readonly commandOutput?: ReactNode;
   readonly fence: string;
   readonly language: string;
   /** False only while the library withholds an unclosed fence (`streamingAnimation`, which T3 never enables, so always true today); highlighting waits for it. */
@@ -116,6 +118,7 @@ export function HighlightedCodeBlock(props: {
             active={wrapped}
             onPress={() => setWrapped((value) => !value)}
           />
+          {props.commandButton}
           <CopyTextButton
             accessibilityLabel={gt`Copy code`}
             text={code}
@@ -139,6 +142,7 @@ export function HighlightedCodeBlock(props: {
           {content}
         </ScrollView>
       )}
+      {props.commandOutput}
     </CodeBlockFrame>
   );
 }

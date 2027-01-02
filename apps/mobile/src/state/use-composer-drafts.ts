@@ -1,5 +1,6 @@
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
 import {
@@ -53,6 +54,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import {
+  createDraftSaveReporter,
   mergeSavedDraftAttachments,
   readSavedDrafts,
   UnreadableSavedDraft,
@@ -88,6 +90,7 @@ import type { DraftComposerAttachment, FileBackedComposerAttachment } from "../l
 import { SerializedAsyncQueue } from "../lib/serialized-async-queue";
 import { appAtomRegistry } from "./atom-registry";
 import {
+  composerAttachmentImportKeysAtom,
   abortComposerDraftOperations,
   abortComposerDraftOperationsWhere,
   hasComposerAttachmentImports,
@@ -534,6 +537,7 @@ const isComposerDraftPersistenceError = Schema.is(ComposerDraftPersistenceError)
 
 export interface ComposerDraft {
   readonly text: string;
+  readonly pendingCommandPrompts?: ReadonlyArray<{ readonly text: string }>;
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
@@ -544,6 +548,8 @@ export interface ComposerDraft {
   readonly freshContext?: boolean;
   /** The next message asks the agent to consult the advisor. */
   readonly consultAdvisor?: boolean;
+  /** `/captain` armed this new-task draft: its thread starts as a captain. */
+  readonly captain?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
   readonly project?: ComposerDraftProject;
   /** A new task started from a group heading: its thread joins this group. */
@@ -589,6 +595,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "interactionMode"
   | "freshContext"
   | "consultAdvisor"
+  | "captain"
   | "workspaceSelection"
   | "project"
   | "group"
@@ -626,6 +633,7 @@ const ComposerDraftSchema = Schema.Struct({
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
   consultAdvisor: Schema.optional(Schema.Boolean),
+  captain: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
   project: Schema.optional(ComposerDraftProjectSchema),
   group: Schema.optional(ThreadGroupSchema),
@@ -747,6 +755,14 @@ let loadPromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let persistRetryNeeded = false;
 const persistenceQueue = new SerializedAsyncQueue();
+const reportDraftSave = createDraftSaveReporter(() => {
+  void Promise.all([getMessages(), import("../components/ui/Dialog")]).then(([m, Dialog]) =>
+    Dialog.alert(
+      m(msg("Draft not saved")),
+      m(msg("Storage may be full. Copy your text before you close T3 Code.")),
+    ),
+  );
+});
 
 export function resetComposerDraftsLoadState(): void {
   loadPromise = null;
@@ -847,12 +863,14 @@ export function isComposerDraftEmpty(draft: ComposerDraft): boolean {
 function isEmptyDraft(draft: ComposerDraft): boolean {
   return (
     draft.text.length === 0 &&
+    !draft.pendingCommandPrompts?.length &&
     draft.attachments.length === 0 &&
     draft.modelSelection === undefined &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
     draft.consultAdvisor !== true &&
+    draft.captain !== true &&
     draft.workspaceSelection === undefined
   );
 }
@@ -1034,6 +1052,18 @@ async function loadPersistedComposerState(): Promise<
   }
 }
 
+// Running commands don't survive closing the app or signing out. Keep their unsent text on disk.
+function recoverCommandPrompts(draft: ComposerDraft): ComposerDraft {
+  if (!draft.pendingCommandPrompts) return draft;
+  const { pendingCommandPrompts, ...rest } = draft;
+  return {
+    ...rest,
+    text: [...pendingCommandPrompts.map(({ text }) => text), draft.text]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+}
+
 async function writePersistedComposerState(
   drafts: Record<string, ComposerDraft>,
   stickyModelSelection: ModelSelection | null,
@@ -1044,7 +1074,9 @@ async function writePersistedComposerState(
     const file = await getComposerDraftsFile();
     operation = "encode";
     const nonEmptyDrafts = Object.fromEntries(
-      Object.entries(drafts).filter(([, draft]) => !isEmptyDraft(draft)),
+      Object.entries(drafts).flatMap(([key, draft]) =>
+        isEmptyDraft(draft) ? [] : [[key, recoverCommandPrompts(draft)]],
+      ),
     );
     const document = {
       schemaVersion: COMPOSER_DRAFTS_SCHEMA_VERSION,
@@ -1108,8 +1140,10 @@ export async function flushComposerDrafts(): Promise<void> {
             appAtomRegistry.get(stickyComposerModelSelectionAtom),
           ),
         );
+        reportDraftSave(true);
       } catch (error) {
         persistRetryNeeded = true;
+        reportDraftSave(false);
         throw error;
       }
     }
@@ -1341,10 +1375,12 @@ export function schedulePersistComposerState(): void {
           appAtomRegistry.get(stickyComposerModelSelectionAtom),
         );
         persistRetryNeeded = false;
+        reportDraftSave(true);
       } catch (error) {
         // Failed debounces leave no timer; final flush must retry after reading persisted ownership.
         persistRetryNeeded = true;
         console.warn("[composer-drafts] failed to persist drafts", error);
+        reportDraftSave(false);
       }
     });
   }, PERSIST_DEBOUNCE_MS);
@@ -1437,7 +1473,7 @@ export async function archiveCloudComposerDrafts(
   for (const [key, draft] of Object.entries(current)) {
     const environmentId = composerDraftEnvironmentId(key, knownEnvironmentIds, queued, draft);
     if (environmentId !== null && environmentIds.has(environmentId)) {
-      savedDrafts[key] = draft;
+      savedDrafts[key] = recoverCommandPrompts(draft);
       delete remaining[key];
     }
   }
@@ -1573,6 +1609,9 @@ export async function restoreCloudComposerDrafts(accountId: string): Promise<voi
   await waitForComposerDraftsLoaded();
   const cloud = appAtomRegistry.get(composerCloudDraftsAtom);
   const saved = cloud.signedOut[accountId];
+  // Most launches: the same account, with nothing to restore or save.
+  if (!saved && cloud.accountId === accountId && persistTimer === null && !persistRetryNeeded)
+    return;
   if (saved) {
     if (!(await threadOutboxManager.load()))
       throw new Error((await getMessages())(msg("Could not restore queued messages.")));
@@ -1626,6 +1665,33 @@ function updateComposerDrafts(
 export function setStickyComposerModelSelection(modelSelection: ModelSelection): void {
   appAtomRegistry.set(stickyComposerModelSelectionAtom, modelSelection);
   schedulePersistComposerState();
+}
+
+export function reserveComposerCommandPrompt(draftKey: string, draft: ComposerDraft) {
+  if (appAtomRegistry.get(composerDraftsAtom)[draftKey] !== draft) return null;
+  const prompt = { text: draft.text };
+  markComposerDraftReset(draftKey);
+  updateComposerDrafts((current) => ({
+    ...current,
+    [draftKey]: {
+      ...draft,
+      text: "",
+      pendingCommandPrompts: [...(draft.pendingCommandPrompts ?? []), prompt],
+    },
+  }));
+  return (status: "sent" | "restore") => {
+    updateComposerDrafts((current) => {
+      const live = current[draftKey];
+      if (!live?.pendingCommandPrompts?.includes(prompt)) return current;
+      const { pendingCommandPrompts, ...rest } = live;
+      const pending = pendingCommandPrompts.filter((other) => other !== prompt);
+      return withComposerDraft(current, draftKey, {
+        ...rest,
+        ...(pending.length ? { pendingCommandPrompts: pending } : {}),
+        text: status === "sent" ? live.text : [prompt.text, live.text].filter(Boolean).join("\n\n"),
+      });
+    });
+  };
 }
 
 export function setComposerDraftText(draftKey: string, value: string): void {
@@ -2000,11 +2066,13 @@ export function subscribeComposerDraftModelReconciliation(input: {
 }
 
 /** Drafts holding something the user wrote, which a thread's move takes along. */
-export const unsentComposerDraftKeysAtom = Atom.map(composerDraftsAtom, (drafts) =>
-  Object.entries(drafts).flatMap(([key, draft]) =>
-    draft.text.length > 0 || draft.attachments.length > 0 ? [key] : [],
-  ),
-);
+export const unsentComposerDraftKeysAtom = Atom.make((get) => {
+  const keys = new Set(get(composerAttachmentImportKeysAtom));
+  for (const [key, draft] of Object.entries(get(composerDraftsAtom))) {
+    if (draft.text.length > 0 || draft.attachments.length > 0) keys.add(key);
+  }
+  return [...keys];
+});
 
 /**
  * Moves `from`'s unsent text, attachments and context to `to`, unless `to` has its own. An
@@ -2019,6 +2087,9 @@ export function moveComposerDraftContent(from: string, to: string): void {
   ) {
     return;
   }
+  // First: each write below re-runs the thread-move subscription, which would start this move again
+  // for as long as `from` had imports and `to` had nothing.
+  moveComposerAttachmentImports(from, to);
   updateComposerDrafts((current) => {
     const source = current[from];
     const destination = normalizeDraft(current[to]);
@@ -2031,7 +2102,6 @@ export function moveComposerDraftContent(from: string, to: string): void {
     });
     return clearComposerDraftContentState(moved, from);
   });
-  moveComposerAttachmentImports(from, to);
 }
 
 export function clearComposerDraftContentState(
@@ -2219,6 +2289,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
     a.consultAdvisor === b.consultAdvisor &&
+    a.captain === b.captain &&
     a.workspaceSelection === b.workspaceSelection
   );
 }
@@ -2250,6 +2321,7 @@ export function undoComposerDraftMergeState(
       | "interactionMode"
       | "freshContext"
       | "consultAdvisor"
+      | "captain"
       | "workspaceSelection",
   >(
     key: K,
@@ -2272,6 +2344,7 @@ export function undoComposerDraftMergeState(
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),
     consultAdvisor: undoSetting("consultAdvisor"),
+    captain: undoSetting("captain"),
     workspaceSelection: undoSetting("workspaceSelection"),
   };
   return withComposerDraft(current, draftKey, draft);
@@ -2378,11 +2451,28 @@ export function newWorktreeBase(selection: ComposerDraftWorkspaceSelection | und
     : null;
 }
 
+/** A saved secret's reference names a file only that machine has. While a save runs, the text does not hold it yet. */
+export function isDraftTiedToMachine(draftKey: string): boolean {
+  return (
+    appAtomRegistry.get(composerContextImportsAtom)[draftKey] === true ||
+    pastedSecretReferenceFiles(getComposerDraftSnapshot(draftKey).text).length > 0
+  );
+}
+
+/** Returns false, leaving the draft as it was, when it is tied to another machine. */
 export function retargetNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
   options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepWorktreeBase?: boolean },
-): void {
+): boolean {
+  const source = getComposerDraftSnapshot(draftKey).project;
+  if (
+    source !== undefined &&
+    source.environmentId !== project.environmentId &&
+    isDraftTiedToMachine(draftKey)
+  ) {
+    return false;
+  }
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
     const stamp = existing?.project;
@@ -2431,9 +2521,10 @@ export function retargetNewTaskDraft(
       },
     };
   });
+  return true;
 }
 
-/** Retargets a saved draft after loading. Returns false if absent or cancelled before the write. */
+/** Retargets a saved draft after loading. Returns false if absent, cancelled or tied to its machine. */
 export async function retargetSavedNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
@@ -2442,8 +2533,7 @@ export async function retargetSavedNewTaskDraft(
   await waitForComposerDraftsLoaded();
   if (signal?.aborted || appAtomRegistry.get(composerDraftsAtom)[draftKey] === undefined)
     return false;
-  retargetNewTaskDraft(draftKey, project);
-  return true;
+  return retargetNewTaskDraft(draftKey, project);
 }
 
 export function findNewTaskDraftKeys(
@@ -2552,7 +2642,12 @@ export const composerDraftUploadSourcesAtom = Atom.make((get): ComposerDraftUplo
 
 type ComposerDraftSettings = Pick<
   ComposerDraft,
-  "modelSelection" | "runtimeMode" | "interactionMode" | "freshContext" | "consultAdvisor"
+  | "modelSelection"
+  | "runtimeMode"
+  | "interactionMode"
+  | "freshContext"
+  | "consultAdvisor"
+  | "captain"
 >;
 const EMPTY_DRAFT_SETTINGS: ComposerDraftSettings = {};
 const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
@@ -2564,6 +2659,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
       interactionMode: draft.interactionMode,
       freshContext: draft.freshContext,
       consultAdvisor: draft.consultAdvisor,
+      captain: draft.captain,
     };
   }).pipe(
     Atom.withEquality(
@@ -2572,7 +2668,8 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
         a.runtimeMode === b.runtimeMode &&
         a.interactionMode === b.interactionMode &&
         a.freshContext === b.freshContext &&
-        a.consultAdvisor === b.consultAdvisor,
+        a.consultAdvisor === b.consultAdvisor &&
+        a.captain === b.captain,
     ),
   ),
 );

@@ -1,3 +1,4 @@
+import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { msg } from "gt-i18n";
 import { T3MarkdownView } from "app-t3markdown";
 import { memo, type ReactNode, useCallback, useLayoutEffect, useState } from "react";
@@ -10,11 +11,13 @@ import { appearanceTypographyAtom, useAppearanceTypography } from "../../ui/font
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import {
   androidMathJson,
+  assistantMarkdownParts,
   joinLinksJson,
   type MarkdownImage,
   markdownLinksJson,
   markdownCitationRange,
   markdownParts,
+  markdownPartsWithTemplates,
   markdownWithoutFileLinks,
   markdownWithWholeMath,
   preparedMarkdown,
@@ -129,7 +132,7 @@ export function prewarmMarkdown(
     host.prewarm(preparedText, styleJson, fileLinks, width, mathJson);
   };
   if (splitImages) {
-    for (const part of markdownParts(text)) {
+    for (const part of markdownPartsWithTemplates(text)) {
       if (part.kind !== "markdown" || part.text.trim().length === 0) continue;
       prewarm(part.text);
     }
@@ -169,10 +172,15 @@ export interface MarkdownProps {
   readonly onBlockSlotsLayout?: (layoutJson: string) => void;
   /** Draws images alone on a line, as apps/mobile's image renderer does; else the renderer does. */
   readonly renderImage?: (image: MarkdownImage, index: number) => ReactNode;
+  /** Draws the templates Codex saved, with `renderImage`; without it a directive shows as written. */
+  readonly renderTemplate?: ((template: CodexArtifactTemplate) => ReactNode) | undefined;
+  readonly renderCommand?: ((command: string, line: number) => ReactNode) | undefined;
 }
 
 const PARTS_LAYOUT = { gap: 8, alignItems: "stretch" } as const;
 const IMAGE_PART_LAYOUT = { alignItems: "flex-start" } as const;
+// apps/mobile's cards keep 8 pt of their own on each side; the gap between parts is one of them.
+const TEMPLATE_MARGIN = 8;
 
 /** Markdown drawn by the enriched-markdown renderer, the one the React Native app uses. */
 /**
@@ -188,7 +196,13 @@ interface CitationGroup {
 
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const [group] = useState<CitationGroup>(() => ({ views: new Map(), parts: [], cite: undefined }));
-  const parts = props.renderImage ? markdownParts(props.text) : null;
+  const parts = !props.renderImage
+    ? null
+    : props.renderCommand && !props.streaming
+      ? assistantMarkdownParts(props.text, !!props.renderTemplate)
+      : props.renderTemplate
+        ? markdownPartsWithTemplates(props.text)
+        : markdownParts(props.text);
   const cite = props.onCite;
   // A render that never commits must not change what the committed text views cite.
   /* oxlint-disable react/immutability -- `group` is one mutable record per mounted Markdown; only event callbacks read it, never render. */
@@ -197,8 +211,8 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     group.cite = cite;
   }, [group, parts, cite]);
   /* oxlint-enable react/immutability */
-  if (parts === null || parts.length === 1) {
-    const only = parts?.[0];
+  const only = parts?.length === 1 ? parts[0] : undefined;
+  if (parts === null || only?.kind === "image" || (only?.kind === "markdown" && !only.command)) {
     return only?.kind === "image" ? (
       props.renderImage!(only.image, 0)
     ) : (
@@ -230,10 +244,21 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
             {/* oxlint-disable-next-line react/immutability -- map runs during render, so the count never changes after it */}
             {props.renderImage!(part.image, imageIndex++)}
           </View>
+        ) : part.kind === "template" ? (
+          <View
+            key={`template:${part.line}`}
+            layout={{
+              marginTop: index === 0 || parts[index - 1]!.kind === "template" ? TEMPLATE_MARGIN : 0,
+              marginBottom: index === parts.length - 1 ? TEMPLATE_MARGIN : 0,
+            }}
+          >
+            {props.renderTemplate!(part.template)}
+          </View>
         ) : (
           <MarkdownText
             key={`md:${part.line}`}
             text={part.text}
+            commandActions={part.command && props.renderCommand?.(part.command, part.line)}
             mathScrollKey={props.mathScrollKey}
             streaming={props.streaming === true && index === parts.length - 1}
             onLinkPress={props.onLinkPress}
@@ -257,6 +282,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
 
 const MarkdownText = memo(function MarkdownText(props: {
   readonly text: string;
+  readonly commandActions?: ReactNode;
   readonly mathScrollKey?: string | undefined;
   readonly streaming?: boolean | undefined;
   readonly onLinkPress?: ((url: string) => void) | undefined;
@@ -352,7 +378,7 @@ const MarkdownText = memo(function MarkdownText(props: {
       onBlockSlotsLayout,
     ],
   );
-  return (
+  const native = (
     <NativeMarkdown
       styleJson={styleJson}
       linksJson={linksJson}
@@ -368,5 +394,13 @@ const MarkdownText = memo(function MarkdownText(props: {
       streaming={props.streaming ?? false}
       ref={bind}
     />
+  );
+  return props.commandActions ? (
+    <View>
+      {native}
+      {props.commandActions}
+    </View>
+  ) : (
+    native
   );
 });

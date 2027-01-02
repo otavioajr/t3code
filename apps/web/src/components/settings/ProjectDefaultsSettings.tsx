@@ -200,7 +200,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                   });
               }}
               onInstanceModelChange={(instanceId, model) =>
-                setModel(pickModelSelection(mixedModel ? null : selection, instanceId, model))
+                setModel(
+                  pickModelSelection(mixedModel ? null : selection, instanceId, model, entries),
+                )
               }
             />
             {!mixedModel && !presentation.providerNote && !effortDisabledReason && activeEntry ? (
@@ -340,7 +342,12 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                     return;
                   }
                   updateSettings({
-                    [row.key]: pickModelSelection(row.mixed ? null : stored, instanceId, model),
+                    [row.key]: pickModelSelection(
+                      row.mixed ? null : stored,
+                      instanceId,
+                      model,
+                      entries,
+                    ),
                   });
                 }}
               />

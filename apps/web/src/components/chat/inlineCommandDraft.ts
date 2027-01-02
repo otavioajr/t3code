@@ -4,23 +4,10 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { updateCommandPrompt, useComposerDraftStore } from "../../composerDraftStore";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import type { TerminalContextDraft } from "../../lib/terminalContext";
+export { activeCommands } from "@t3tools/client-runtime/state/inline-command";
 import { hasPendingKeys } from "./pendingKeys";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
-
-interface LiveCommand {
-  terminalId: string;
-  command: string;
-  snapshot: () => TerminalContextDraft | null;
-}
-
-export const activeCommands = Atom.family((_key: string) =>
-  Atom.make<{ commands: readonly LiveCommand[]; selected: LiveCommand | null }>({
-    commands: [],
-    selected: null,
-  }),
-);
 
 export const commandDraftReady = Atom.family((_key: string) => Atom.make(false));
 

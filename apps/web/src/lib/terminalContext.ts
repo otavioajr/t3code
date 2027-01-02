@@ -1,46 +1,23 @@
 import { draftPromptPreview } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { msg } from "gt-react";
 import {
-  formatComposerContextReference,
-  toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
+  formatTerminalContextReference,
+  normalizeTerminalContextText,
+  type TerminalContextReferenceSource,
+  type TerminalContextSelection,
+} from "@t3tools/client-runtime/state/terminal-context";
+export {
+  formatTerminalContextReference,
+  normalizeTerminalContextText,
+  formatTerminalContextLabel,
+  type TerminalContextDraft,
+  type TerminalContextReferenceSource,
+  type TerminalContextSelection,
+} from "@t3tools/client-runtime/state/terminal-context";
+import { msg } from "gt-react";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import type { MessageResolver } from "~/i18n/messages";
 
-export interface TerminalContextSelection {
-  terminalId: string;
-  terminalLabel: string;
-  lineStart: number;
-  lineEnd: number;
-  text: string;
-}
-
-export interface TerminalContextDraft extends TerminalContextSelection {
-  id: string;
-  threadId: ThreadId;
-  createdAt: string;
-}
-
 const INLINE_TERMINAL_CONTEXT_PLACEHOLDER = "\uFFFC";
-
-export interface TerminalContextReferenceSource {
-  id: string;
-  terminalLabel: string;
-  lineStart: number;
-  lineEnd: number;
-}
-
-export function formatTerminalContextReference(context: TerminalContextReferenceSource): string {
-  return formatComposerContextReference({
-    kind: "terminal",
-    contextId: toKindScopedComposerContextId("terminal", context.id),
-    label: formatTerminalContextLabel(context),
-  });
-}
-
-export function normalizeTerminalContextText(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "");
-}
 
 function hasTerminalContextText(context: { text: string }): boolean {
   return normalizeTerminalContextText(context.text).length > 0;
@@ -54,20 +31,6 @@ export function filterTerminalContextsWithText<T extends { text: string }>(
   contexts: ReadonlyArray<T>,
 ): T[] {
   return contexts.filter((context) => hasTerminalContextText(context));
-}
-
-function formatTerminalContextRange(selection: { lineStart: number; lineEnd: number }): string {
-  return selection.lineStart === selection.lineEnd
-    ? `line ${selection.lineStart}`
-    : `lines ${selection.lineStart}-${selection.lineEnd}`;
-}
-
-export function formatTerminalContextLabel(selection: {
-  terminalLabel: string;
-  lineStart: number;
-  lineEnd: number;
-}): string {
-  return `${selection.terminalLabel} ${formatTerminalContextRange(selection)}`;
 }
 
 export function terminalContextDisplayLabel(

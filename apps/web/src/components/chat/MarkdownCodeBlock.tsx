@@ -1,5 +1,7 @@
+import { isInlineCommand } from "@t3tools/client-runtime/inline-command-fences";
+import { inlineCommandStatus } from "@t3tools/client-runtime/state/inline-command";
 import { INLINE_CODE_POSITION_PATTERN } from "@t3tools/shared/markdownLinks";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { SquareIcon, PlayIcon, WrapTextIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { toHtml } from "hast-util-to-html";
 import React, { use, useEffect, useState, type ReactNode } from "react";
@@ -68,7 +70,7 @@ export function MarkdownCodeBlockFrame({
   return (
     <Wrapper
       dir="ltr"
-      className="chat-markdown-codeblock my-[0.65rem] text-start overflow-clip rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
+      className="chat-markdown-codeblock my-[0.65rem] text-start overflow-clip [overflow-clip-margin:border-box] rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
       data-language={language}
       data-wrap={wrapped ? "true" : "false"}
     >
@@ -180,20 +182,7 @@ export function MarkdownCodeBlock({
   const wrapLabel = wrapped ? gt`Disable line wrap` : gt`Wrap lines`;
   const copyLabel = copied ? gt`Copied` : gt`Copy code`;
   const command = code.trim();
-  const canRun =
-    onRunShellCommand !== undefined &&
-    !isStreaming &&
-    // Unlabeled fences are usually commands too.
-    /^(?:text|sh|bash|zsh|fish|shell|console|terminal|powershell|pwsh|ps1|cmd|bat)$/i.test(
-      language,
-    ) &&
-    code.endsWith("\n") &&
-    command.length > 0 &&
-    !command.endsWith("\\") &&
-    // Control and invisible format characters (bidi overrides, zero-width) can
-    // make the rendered command differ from what the terminal would receive.
-    // Newlines are allowed: each line runs in order.
-    !/[\p{Cc}\p{Cf}]/u.test(code.slice(0, -1).replaceAll("\n", ""));
+  const canRun = onRunShellCommand !== undefined && !isStreaming && isInlineCommand(language, code);
 
   const { run, start, withMessage } = useInlineCommand(canRun ? commandTarget : undefined, command);
   const runLabel = run?.cancel
@@ -242,8 +231,15 @@ export function MarkdownCodeBlock({
       wrapped={canWrap && wrapped}
       headerProps={{
         ...THREAD_FIND_IGNORE_PROPS,
+        // In the timeline the header sticks below the top fade. ::before hides the code scrolling
+        // through that gap, in the color a surface sets as --code-block-backdrop. ::after redraws
+        // the block's top edge, which ::before covers.
         className: canWrap
-          ? "sticky top-0 z-10 bg-code in-[.messages-timeline-scroll.topbar-scroll-fade]:top-(--workspace-titlebar-scroll-fade-height)"
+          ? cn(
+              "sticky top-0 z-10 border-inherit bg-code in-[.messages-timeline-scroll.topbar-scroll-fade]:top-(--workspace-titlebar-scroll-fade-height)",
+              "before:absolute before:-inset-x-px before:-top-(--workspace-titlebar-scroll-fade-height) before:bottom-0 before:-z-1 before:hidden before:bg-(--code-block-backdrop,var(--background)) in-[.messages-timeline-scroll.topbar-scroll-fade]:before:block",
+              "after:absolute after:-inset-x-px after:-top-px after:bottom-0 after:-z-1 after:hidden after:rounded-t-lg after:border after:border-b-0 after:border-inherit after:bg-code in-[.messages-timeline-scroll.topbar-scroll-fade]:after:block",
+            )
           : undefined,
       }}
       actions={
@@ -316,22 +312,7 @@ function InlineCommandOutput({
     const element = output.current;
     if (element && follow.current) element.scrollTop = element.scrollHeight;
   });
-  const label = {
-    running:
-      run.partial === "sending"
-        ? gt`Sending…`
-        : run.partial === "unsent"
-          ? gt`Could not send output`
-          : run.partial === "sent"
-            ? gt`Partial output sent · Still running`
-            : gt`Running…`,
-    stopping: gt`Stopping…`,
-    sending: gt`Sending…`,
-    sent: gt`Output sent to the agent`,
-    cancelled: gt`Cancelled`,
-    failed: run.terminalId ? gt`Failed to stop background work.` : gt`Could not run command`,
-    unsent: gt`Could not send output`,
-  }[run.status];
+  const label = useMessages()(inlineCommandStatus(run));
   const terminalId = run.terminalId;
   return (
     <div className="mt-1 border-t border-border/60 bg-background/40 px-3 py-2 text-xs">
