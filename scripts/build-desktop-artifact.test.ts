@@ -887,22 +887,41 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("rejects a Windows payload that regresses above the file-count budget", () =>
+  it.effect("enforces separate Windows file budgets for server bytecode and other files", () =>
     Effect.scoped(
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
         const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
-        const error = yield* validateWindowsPackagedPayload({
-          stageDistDir: fixture.stageDistDir,
-          appExecutableName: fixture.appExecutableName,
-          targetArch: "x64",
-          fileLimit: 2,
-        }).pipe(Effect.flip);
+        const validate = (fileLimit = WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT) =>
+          validateWindowsPackagedPayload({
+            stageDistDir: fixture.stageDistDir,
+            appExecutableName: fixture.appExecutableName,
+            targetArch: "x64",
+            fileLimit,
+          });
+        const ordinary = (yield* validate()).fileCount;
+        const cache = path.join(fixture.packagedAppDir, "resources", "server-compile-cache");
+        yield* fs.makeDirectory(cache);
+        yield* fs.writeFileString(path.join(cache, "manifest.json"), "{}");
+        for (let i = 0; i < 299; i++) {
+          yield* fs.writeFileString(path.join(cache, i.toString(16).padStart(8, "0")), "");
+        }
+        assert.equal((yield* validate(ordinary)).fileCount, ordinary + 300);
 
-        assert.instanceOf(error, WindowsPackagedPayloadValidationError);
-        assert.equal(error.reason, "file-limit-exceeded");
-        assert.isAbove(error.fileCount ?? 0, 2);
+        yield* fs.writeFileString(path.join(cache, "extra.dll"), "");
+        const extra = yield* validate(ordinary).pipe(Effect.flip);
+        assert.instanceOf(extra, WindowsPackagedPayloadValidationError);
+        assert.equal(extra.reason, "file-limit-exceeded");
+        assert.equal(extra.fileCount, ordinary + 1);
+
+        yield* fs.writeFileString(path.join(cache, "deadbeef"), "");
+        const overflow = yield* validate().pipe(Effect.flip);
+        assert.instanceOf(overflow, WindowsPackagedPayloadValidationError);
+        assert.equal(overflow.reason, "cache-file-limit-exceeded");
+        assert.equal(overflow.fileCount, 301);
       }),
-    ),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect("rejects a sidecar whose extracted server bundle cannot resolve", () =>
